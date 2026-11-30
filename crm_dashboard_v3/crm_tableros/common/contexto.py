@@ -2,6 +2,8 @@
 
 - Un asesor ve solo su información: todos sus Sales Person del tablero juntos
   (en Plus, el de Proyectos y el de Retail).
+- Solo cuentan personas con empleado activo (Employee.status = Active): asesores, usuarios
+  de sus Sales Person y quien abre el tablero como asesor.
 - Un jefe (rol configurado en el tablero) ve la tienda completa y puede elegir
   a cada asesor. Un jefe global (``ConfigTablero.jefes_globales``) ve todas las
   tiendas del tablero; un jefe de tienda, solo aquellas donde tiene Sales Person.
@@ -176,10 +178,12 @@ def _mensaje_sin_sales_person(t: ConfigTablero, sps: list, empleados: list) -> s
 def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | None = None, usuario=None) -> Contexto:
 	usuario = usuario or frappe.session.user
 	desde, hasta = periodo(mes)
-	empleados = _empleados_del_usuario(usuario)
-	empleado = next((e for e in empleados if e.status == "Active"), empleados[0] if empleados else None)
+	todos_los_empleados = _empleados_del_usuario(usuario)
+	# Solo empleados activos: los Sales Person de un empleado inactivo o que ya salió no cuentan.
+	empleados = [e for e in todos_los_empleados if e.status == ACTIVO]
+	empleado = empleados[0] if empleados else None
 	nombre = (empleado and empleado.employee_name) or frappe.utils.get_fullname(usuario)
-	sps = _sales_persons_del_usuario(usuario, [e.name for e in empleados])
+	sps = _sales_persons_del_usuario(usuario, [e.name for e in empleados]) if empleados else []
 	ctx = Contexto(
 		usuario=usuario,
 		nombre=nombre,
@@ -217,6 +221,15 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 			"Sales Person", {"establecimiento": ctx.establecimiento, "enabled": 1, "is_group": 0}, "company"
 		)
 	else:
+		if not empleados:
+			ctx.mensaje = (
+				_("{0} es para asesores con empleado activo. Tu empleado no está activo ({1}).").format(
+					t.titulo, ", ".join(f"{e.name}: {e.status}" for e in todos_los_empleados)
+				)
+				if todos_los_empleados
+				else _mensaje_sin_sales_person(t, [], [])
+			)
+			return ctx
 		todos = sps
 		sps = _del_tablero(t, todos)
 		if not sps:
@@ -233,10 +246,26 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 			s.name: t.modelo_de_sales_person(s.name) for s in todos if s.name not in ctx.sales_persons
 		}
 		ctx.usuarios_extra = tuple(
-			dict.fromkeys(s.user for s in sps if s.name in ctx.sales_persons and s.get("user") and s.user != usuario)
+			usuarios_con_empleado_activo(
+				s.user for s in sps if s.name in ctx.sales_persons and s.get("user") and s.user != usuario
+			)
 		)
 	ctx.moneda = frappe.get_cached_value("Company", ctx.company, "default_currency") if ctx.company else None
 	return ctx
+
+
+ACTIVO = "Active"
+
+
+def usuarios_con_empleado_activo(usuarios) -> list[str]:
+	"""Los usuarios (en su orden, sin repetir) que tienen un empleado activo."""
+	usuarios = list(dict.fromkeys(u for u in usuarios if u))
+	if not usuarios:
+		return []
+	activos = set(
+		frappe.get_all("Employee", filters={"user_id": ["in", usuarios], "status": ACTIVO}, pluck="user_id")
+	)
+	return [u for u in usuarios if u in activos]
 
 
 def es_jefe(t: ConfigTablero, usuario: str) -> bool:
@@ -257,20 +286,25 @@ def tiendas_del_jefe(t: ConfigTablero, sps: list) -> list[str]:
 
 
 def establecimientos_con_asesores(t: ConfigTablero) -> list[str]:
-	return sorted(
-		set(
-			frappe.get_all(
-				"Sales Person",
-				filters={
-					"enabled": 1,
-					"is_group": 0,
-					"establecimiento": ["in", list(t.establecimientos)],
-					"employee": ["is", "set"],
-				},
-				pluck="establecimiento",
-			)
+	"""Establecimientos del tablero con al menos un Sales Person de un empleado activo."""
+	sps = frappe.get_all(
+		"Sales Person",
+		filters={
+			"enabled": 1,
+			"is_group": 0,
+			"establecimiento": ["in", list(t.establecimientos)],
+			"employee": ["is", "set"],
+		},
+		fields=["establecimiento", "employee"],
+	)
+	activos = set(
+		frappe.get_all(
+			"Employee",
+			filters={"name": ["in", list({s.employee for s in sps}) or [""]], "status": ACTIVO},
+			pluck="name",
 		)
 	)
+	return sorted({s.establecimiento for s in sps if s.employee in activos})
 
 
 def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
@@ -305,6 +339,14 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	jefes = {r.parent for r in roles} - globales
 	excluidos = globales if t.jefes_con_ventas_propias else globales | jefes
 	otros = _otros_sales_persons([e.name for e in empleados], establecimiento)
+	# «User» de los Sales Person de cada asesor, solo si ese usuario tiene un empleado activo.
+	extra = {}
+	for s in sps:
+		usuario_sp = s.get("user")
+		empleado = next((e for e in empleados if e.name == s.employee), None)
+		if usuario_sp and empleado and usuario_sp != empleado.user_id:
+			extra.setdefault(s.employee, []).append(usuario_sp)
+	extra_activos = usuarios_con_empleado_activo(u for lista in extra.values() for u in lista)
 	de_la_tienda = {s.name for s in sps}
 	# Un jefe de tienda solo aparece con ventas propias en la tienda de su Sales Person de jefe
 	# (p. ej. Andrea, jefa de Panamá, no aparece en Guatemala aunque tenga ahí un Sales Person).
@@ -330,11 +372,7 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 				if s.employee == e.name and s.name not in de_la_tienda
 			},
 			ventas_propias=e.user_id in jefes,
-			usuarios_extra=tuple(
-				dict.fromkeys(
-					s.get("user") for s in sps if s.employee == e.name and s.get("user") and s.get("user") != e.user_id
-				)
-			),
+			usuarios_extra=tuple(u for u in extra_activos if u in extra.get(e.name, ())),
 		)
 		for e in empleados
 		if e.user_id not in excluidos

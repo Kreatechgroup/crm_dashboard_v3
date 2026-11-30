@@ -177,12 +177,14 @@ class TestAlcanceRetail(FrappeTestCase):
 		self.assertEqual(set(andrea.sales_persons_de_ventas), {SP_JEFE_PA})
 		self.assertFalse(asesores[1].ventas_propias)
 
-	def test_asesor_se_asocia_por_su_usuario_y_el_user_de_su_sales_person(self):
-		"""Como en CRM Proyectos: Sales Person y usuario. Helen y Jorge tienen flopez@ en su Sales Person."""
+	def _helen_y_jorge(self, flopez_activo):
+		"""Helen y Jorge tienen flopez@ como «User» de su Sales Person."""
 
 		def get_all(doctype, **kwargs):
 			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
 				return []
+			if doctype == "Employee" and kwargs.get("pluck") == "user_id":
+				return ["flopez@prueba.test"] if flopez_activo else []
 			return {
 				"Sales Person": [
 					frappe._dict(name="Asesor Retail Helen - UM", employee="EMP-H", user="flopez@prueba.test"),
@@ -196,11 +198,44 @@ class TestAlcanceRetail(FrappeTestCase):
 			}[doctype]
 
 		with patch("frappe.get_all", side_effect=get_all):
-			helen, jorge = contexto.asesores_de_tienda(TABLERO, ABITO_GT)
+			return contexto.asesores_de_tienda(TABLERO, ABITO_GT)
+
+	def test_asesor_se_asocia_por_su_usuario_y_el_user_de_su_sales_person(self):
+		"""Como en CRM Proyectos: Sales Person y usuario."""
+		helen, jorge = self._helen_y_jorge(flopez_activo=True)
 		self.assertEqual(helen.usuarios, ["helen@prueba.test", "flopez@prueba.test"])
 		self.assertEqual(jorge.usuarios, ["jorge@prueba.test", "flopez@prueba.test"])
 		self.assertEqual(dia._usuarios([helen, jorge]), ["helen@prueba.test", "flopez@prueba.test", "jorge@prueba.test"])
 		self.assertEqual(dia._nombres_por_usuario([helen, jorge])["flopez@prueba.test"], "Helen / Jorge")
+
+	def test_el_user_del_sales_person_sin_empleado_activo_no_se_asocia(self):
+		"""Solo personas con empleado activo: flopez@ salió de la empresa (Left)."""
+		helen, jorge = self._helen_y_jorge(flopez_activo=False)
+		self.assertEqual(helen.usuarios, ["helen@prueba.test"])
+		self.assertEqual(jorge.usuarios, ["jorge@prueba.test"])
+
+	def test_sin_empleado_activo_no_entra_como_asesor(self):
+		empleados = [frappe._dict(name="EMP-X", employee_name="Ex asesor", status="Left")]
+		with (
+			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
+			patch.object(contexto, "_sales_persons_del_usuario") as sps,
+			patch.object(contexto, "es_jefe", return_value=False),
+		):
+			ctx = contexto.obtener(TABLERO, usuario="ex@prueba.test")
+		self.assertIn("no está activo", ctx.mensaje)
+		sps.assert_not_called()
+
+	def test_tiendas_solo_con_empleados_activos(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "Sales Person":
+				return [
+					frappe._dict(establecimiento=ABITO_GT, employee="EMP-A"),
+					frappe._dict(establecimiento=ABITO_PA, employee="EMP-L"),
+				]
+			return ["EMP-A"]
+
+		with patch("frappe.get_all", side_effect=get_all):
+			self.assertEqual(contexto.establecimientos_con_asesores(TABLERO), [ABITO_GT])
 
 	def test_jefa_de_panama_no_aparece_en_guatemala(self):
 		"""Andrea tiene un Sales Person en Abito Fontabella, pero su Sales Person de jefa es de Panamá."""
