@@ -177,6 +177,31 @@ class TestAlcanceRetail(FrappeTestCase):
 		self.assertEqual(set(andrea.sales_persons_de_ventas), {SP_JEFE_PA})
 		self.assertFalse(asesores[1].ventas_propias)
 
+	def test_asesor_se_asocia_por_su_usuario_y_el_user_de_su_sales_person(self):
+		"""Como en CRM Proyectos: Sales Person y usuario. Helen y Jorge tienen flopez@ en su Sales Person."""
+
+		def get_all(doctype, **kwargs):
+			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
+				return []
+			return {
+				"Sales Person": [
+					frappe._dict(name="Asesor Retail Helen - UM", employee="EMP-H", user="flopez@prueba.test"),
+					frappe._dict(name="Asesor Retail Jorge - UM", employee="EMP-J", user="flopez@prueba.test"),
+				],
+				"Employee": [
+					frappe._dict(name="EMP-H", employee_name="Helen", user_id="helen@prueba.test"),
+					frappe._dict(name="EMP-J", employee_name="Jorge", user_id="jorge@prueba.test"),
+				],
+				"Has Role": [],
+			}[doctype]
+
+		with patch("frappe.get_all", side_effect=get_all):
+			helen, jorge = contexto.asesores_de_tienda(TABLERO, ABITO_GT)
+		self.assertEqual(helen.usuarios, ["helen@prueba.test", "flopez@prueba.test"])
+		self.assertEqual(jorge.usuarios, ["jorge@prueba.test", "flopez@prueba.test"])
+		self.assertEqual(dia._usuarios([helen, jorge]), ["helen@prueba.test", "flopez@prueba.test", "jorge@prueba.test"])
+		self.assertEqual(dia._nombres_por_usuario([helen, jorge])["flopez@prueba.test"], "Helen / Jorge")
+
 	def test_jefa_de_panama_no_aparece_en_guatemala(self):
 		"""Andrea tiene un Sales Person en Abito Fontabella, pero su Sales Person de jefa es de Panamá."""
 
@@ -266,6 +291,23 @@ class TestIndicadores(FrappeTestCase):
 		propio = dia.estado_de(100, 0, ctx, ventas_propias=True)
 		self.assertIsNone(propio["clave"])
 		self.assertIn("sin meta individual", propio["texto"])
+
+
+class TestLecturaPorUsuariosDelSalesPerson(FrappeTestCase):
+	def _doc(self, owner):
+		doc = MagicMock(owner=owner)
+		doc.check_permission.side_effect = frappe.PermissionError
+		return doc
+
+	def test_lee_lo_que_creo_el_user_de_su_sales_person(self):
+		ctx = _ctx(usuario="jorge@prueba.test", usuarios_extra=("flopez@prueba.test",))
+		with patch.object(contexto, "obtener", return_value=ctx):
+			api._verificar(self._doc("flopez@prueba.test"), "read")
+			with self.assertRaises(frappe.PermissionError):
+				api._verificar(self._doc("otro@prueba.test"), "read")
+			# Escribir sigue dependiendo solo del permiso del ERP.
+			with self.assertRaises(frappe.PermissionError):
+				api._verificar(self._doc("flopez@prueba.test"), "write")
 
 
 class TestPerderSinMotivo(FrappeTestCase):

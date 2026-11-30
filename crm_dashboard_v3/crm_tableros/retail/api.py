@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, flt, getdate, nowdate
 
-from crm_dashboard_v3.crm_tableros.common import acciones, alcance, consolidado, consultas, etapas, historico, venta_pos
+from crm_dashboard_v3.crm_tableros.common import acciones, alcance, consolidado, consultas, contexto, etapas, historico, venta_pos
 from crm_dashboard_v3.crm_tableros.common.etapas import CAMPO_ETAPA, etapa_efectiva
 from crm_dashboard_v3.crm_tableros.common.formato import nombres_de_usuarios
 from crm_dashboard_v3.crm_tableros.common.tableros import tablero_de_oportunidad
@@ -80,10 +80,29 @@ def get_ciclo(
 	return dia.detalle_ciclo(a.tablero, a.ctx, a.seleccion, tipo)
 
 
+def _es_de_mis_usuarios(*usuarios: str | None) -> bool:
+	"""Alguno de los usuarios es el del asesor o el «User» de uno de sus Sales Person."""
+	ctx = contexto.obtener(TABLERO)
+	mios = {ctx.usuario, *ctx.usuarios_extra}
+	return any(u in mios for u in usuarios if u)
+
+
+def _verificar(doc, permiso: str, *otros_usuarios: str | None):
+	"""Permiso del ERP; para leer basta con que el documento sea de los usuarios del asesor
+	(lo creó el usuario de su Sales Person). Escribir sigue dependiendo solo del ERP."""
+	try:
+		doc.check_permission(permiso)
+	except frappe.PermissionError:
+		if permiso != "read" or not _es_de_mis_usuarios(doc.owner, *otros_usuarios):
+			raise
+		if frappe.message_log:
+			frappe.message_log.pop()
+
+
 def _cotizacion(nombre: str, permiso: str = "read"):
 	"""Cotización del tablero: de una oportunidad Retail de Abito o, si no tiene, de modelo Retail."""
 	q = frappe.get_doc("Quotation", nombre)
-	q.check_permission(permiso)
+	_verificar(q, permiso)
 	if q.get("opportunity"):
 		op = frappe.db.get_value(
 			"Opportunity", q.opportunity, ["sales_model", "establecimiento_lista"], as_dict=True
@@ -104,9 +123,11 @@ def get_cotizacion(nombre: str):
 	historial, etapa = [], None
 	ultima = None
 	if op:
-		op.check_permission("read")
+		# La oportunidad de una cotización que el asesor puede ver también se puede leer.
+		_verificar(op, "read", q.owner, op.get("asesor_comercial_user_id"))
 		etapa = etapa_efectiva(op, TABLERO.etapas)
-		historial = frappe.get_list(
+		# get_all: la oportunidad ya se verificó arriba; su historial va con ella.
+		historial = frappe.get_all(
 			"Opportunity Activity",
 			filters={"opportunity": op.name},
 			fields=["created_on", "activity_type", "comment", "next_contact_date", "owner"],

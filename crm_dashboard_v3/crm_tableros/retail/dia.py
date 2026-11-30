@@ -1,5 +1,9 @@
 """Vista «Mi día» (o «Tienda» para el jefe) de CRM Retail (especificación Retail, §2 y §3).
 
+Visitas y cotizaciones se filtran por los usuarios de los asesores (el de su empleado y el
+«User» de sus Sales Person) y se leen con get_all: con el permiso «solo lo propio» un asesor
+no vería las del usuario puesto en su Sales Person. Ese filtro es el que limita lo que se ve.
+
 - Fila superior: meta del mes, facturado, ritmo esperado, etiqueta de estado,
   proyección al cierre, embudo del mes (Visit Log) y cierre (compras ÷ visitas).
 - «Mi lista de hoy»: cotizaciones abiertas y vigentes con su semáforo por días sin contacto.
@@ -44,7 +48,7 @@ def visitas_del_mes(usuarios: list[str], ctx) -> list:
 	"""Visit Log enviados del mes atendidos por los asesores (``asesor`` = usuario)."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Visit Log",
 		filters={"docstatus": 1, "asesor": ["in", usuarios], "fecha_hora": ["between", _rango(ctx)]},
 		fields=[
@@ -97,7 +101,7 @@ def cotizaciones_abiertas(usuarios: list[str], t, company: str | None, hoy) -> l
 	}
 	if company:
 		filtros["company"] = company
-	return frappe.get_list(
+	return frappe.get_all(
 		"Quotation",
 		filters=filtros,
 		fields=[
@@ -132,7 +136,7 @@ def resumen_ciclo(usuarios: list[str], company: str | None, hoy) -> dict:
 	if not usuarios:
 		return resultado
 	for tipo in resultado:
-		for f in frappe.get_list(
+		for f in frappe.get_all(
 			"Quotation",
 			filters=_filtros_ciclo(usuarios, company, tipo, hoy),
 			fields=[
@@ -156,7 +160,7 @@ def lista_ciclo(usuarios: list[str], company: str | None, tipo: str, hoy) -> lis
 	"""Cotizaciones vencidas o en borrador, las de mayor monto primero."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Quotation",
 		filters=_filtros_ciclo(usuarios, company, tipo, hoy),
 		fields=[
@@ -183,7 +187,7 @@ def candidatas_de_visitas(visitas: list, t) -> dict[str, list]:
 	desde = min(getdate(v.fecha_hora) for v in visitas)
 	hasta = add_days(max(getdate(v.fecha_hora) for v in visitas), DIAS_CANDIDATAS_VISITA)
 	usuarios = list({v.asesor for v in visitas})
-	oportunidades = frappe.get_list(
+	oportunidades = frappe.get_all(
 		"Opportunity",
 		filters=[
 			["Opportunity", "sales_model", "in", list(t.sales_models)],
@@ -299,6 +303,21 @@ def _fila_visita(v, candidatas: list, nombre_de: dict, hoy) -> dict:
 	}
 
 
+def _usuarios(asesores: list) -> list[str]:
+	"""Usuarios de los asesores: el de su empleado y el «User» de sus Sales Person."""
+	return list(dict.fromkeys(u for a in asesores for u in a.usuarios))
+
+
+def _nombres_por_usuario(asesores: list) -> dict[str, str]:
+	"""Usuario -> nombre del asesor; si un usuario está en varios Sales Person, todos los nombres."""
+	nombres = defaultdict(list)
+	for a in asesores:
+		for u in a.usuarios:
+			if a.nombre not in nombres[u]:
+				nombres[u].append(a.nombre)
+	return {u: " / ".join(n) for u, n in nombres.items()}
+
+
 # ---------------------------------------------------------------------------
 # Respuesta
 # ---------------------------------------------------------------------------
@@ -307,8 +326,8 @@ def _fila_visita(v, candidatas: list, nombre_de: dict, hoy) -> dict:
 def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 	cfg = t.etapas
 	hoy = ctx.hoy
-	usuarios = [a.usuario for a in asesores]
-	nombre_de = {a.usuario: a.nombre for a in asesores}
+	usuarios = _usuarios(asesores)
+	nombre_de = _nombres_por_usuario(asesores)
 
 	por_asesor = {}
 	for a in asesores:
@@ -319,9 +338,6 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 		por_asesor[a.usuario] = {"facturado": sum(f.monto for f in facturas), "facturas": len({f.name for f in facturas}), "meta": meta}
 
 	visitas = visitas_del_mes(usuarios, ctx)
-	visitas_por_asesor = defaultdict(list)
-	for v in visitas:
-		visitas_por_asesor[v.asesor].append(v)
 
 	cotizaciones = cotizaciones_abiertas(usuarios, t, ctx.company, hoy)
 	lista, viejas = lista_de_hoy(cotizaciones, cfg, hoy, nombre_de)
@@ -346,6 +362,10 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 	def suma_ciclo(tipo, campo):
 		return sum(v[campo] for u, v in ciclo[tipo].items() if u in usuarios)
 
+	def ciclo_de(a, tipo):
+		filas = [v for u, v in ciclo[tipo].items() if u in a.usuarios]
+		return {"cantidad": sum(v["cantidad"] for v in filas), "monto": sum(v.get("monto", 0) for v in filas)}
+
 	def mas_antigua(tipo):
 		fechas = [v["desde"] for u, v in ciclo[tipo].items() if u in usuarios and v["desde"]]
 		return min(fechas) if fechas else None
@@ -354,8 +374,8 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 	if vista_tienda:
 		for a in asesores:
 			d = por_asesor[a.usuario]
-			e = _embudo(visitas_por_asesor[a.usuario])
-			suyas = [f for f in lista if f["usuario"] == a.usuario]
+			e = _embudo([v for v in visitas if v.asesor in a.usuarios])
+			suyas = [f for f in lista if f["usuario"] in a.usuarios]
 			resumen.append(
 				{
 					"empleado": a.empleado,
@@ -370,9 +390,9 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 					"cierre": _cierre(e),
 					"lista": len(suyas),
 					"rojas": sum(1 for f in suyas if f["semaforo"]["clave"] == "rojo"),
-					"vencidas": ciclo["vencidas"].get(a.usuario, {"cantidad": 0, "monto": 0}),
-					"borradores": ciclo["borradores"].get(a.usuario, {"cantidad": 0}).get("cantidad", 0),
-					"visitas_sin_oportunidad": sum(1 for v in sin_oportunidad if v.asesor == a.usuario),
+					"vencidas": ciclo_de(a, "vencidas"),
+					"borradores": ciclo_de(a, "borradores")["cantidad"],
+					"visitas_sin_oportunidad": sum(1 for v in sin_oportunidad if v.asesor in a.usuarios),
 				}
 			)
 
@@ -413,8 +433,8 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 
 def detalle_ciclo(t, ctx, asesores: list, tipo: str) -> list:
 	"""Filas de «Cerrar el ciclo» para actuar sobre cada una (renovar o perder, enviar o eliminar)."""
-	usuarios = [a.usuario for a in asesores]
-	nombre_de = {a.usuario: a.nombre for a in asesores}
+	usuarios = _usuarios(asesores)
+	nombre_de = _nombres_por_usuario(asesores)
 	if tipo == "viejas":
 		_lista, viejas = lista_de_hoy(cotizaciones_abiertas(usuarios, t, ctx.company, ctx.hoy), t.etapas, ctx.hoy, nombre_de)
 		return viejas

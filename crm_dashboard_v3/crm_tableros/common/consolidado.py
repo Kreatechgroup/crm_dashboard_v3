@@ -52,7 +52,8 @@ def _poner_meta(tarjeta: dict, modelos: list, meta: dict[str, float], ctx) -> No
 
 
 def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
-	usuarios = [a.usuario]
+	# Documentos del asesor: los de su usuario y los del «User» de sus Sales Person.
+	usuarios = a.usuarios
 	# Ventas: con los Sales Person del asesor en todas las empresas; meta: solo los del tablero.
 	sps = a.sales_persons_de_ventas
 	filas_hist = ventas.facturas_atribuidas(sps, a.usuario, ctx.company, inicio_hist, ctx.hasta, t.modelo_por_defecto)
@@ -86,6 +87,10 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	for d in datos:
 		for clave in ("facturas", "ordenes", "cotizaciones_mes", "cotizaciones_vigentes", "abiertas", "creadas"):
 			junta[clave].extend(d[clave])
+	# Un mismo usuario puede estar en los Sales Person de dos asesores: en la tienda cada
+	# cotización u oportunidad se cuenta una vez (facturas y órdenes son filas por Sales Person).
+	for clave in ("cotizaciones_mes", "cotizaciones_vigentes", "abiertas", "creadas"):
+		junta[clave] = list({x.name: x for x in junta[clave]}.values())
 	meta = defaultdict(float)
 	por_mes = defaultdict(float)
 	for d in datos:

@@ -34,6 +34,14 @@ class Asesor:
 	# Jefe de tienda que también vende: sus ventas cuentan, pero no tiene meta individual
 	# (la meta de su Sales Person es la de la tienda).
 	ventas_propias: bool = False
+	# Otros usuarios que se asocian al asesor: el campo «User» de sus Sales Person cuando no es
+	# el usuario de su empleado (como en CRM Proyectos, se asocia por Sales Person y por usuario).
+	usuarios_extra: tuple[str, ...] = ()
+
+	@property
+	def usuarios(self) -> list[str]:
+		"""Usuarios cuyos documentos (cotizaciones, oportunidades, visitas) son del asesor."""
+		return list(dict.fromkeys([self.usuario, *self.usuarios_extra]))
 
 	@property
 	def sales_persons_de_meta(self) -> dict[str, str]:
@@ -66,6 +74,8 @@ class Contexto:
 	mensaje: str | None = None
 	# Jefe global de un tablero con varias tiendas que todavía no elige cuál ver.
 	pedir_establecimiento: bool = False
+	# «User» de los Sales Person del asesor distintos de su usuario (ver Asesor.usuarios_extra).
+	usuarios_extra: tuple[str, ...] = ()
 
 	@property
 	def fraccion_del_mes(self) -> float:
@@ -80,7 +90,12 @@ class Contexto:
 
 	def como_asesor(self) -> Asesor:
 		return Asesor(
-			self.empleado, self.nombre, self.usuario, dict(self.sales_persons), dict(self.otros_sales_persons)
+			self.empleado,
+			self.nombre,
+			self.usuario,
+			dict(self.sales_persons),
+			dict(self.otros_sales_persons),
+			usuarios_extra=self.usuarios_extra,
 		)
 
 
@@ -130,7 +145,7 @@ def _sales_persons_del_usuario(usuario: str, empleados: list[str]) -> list:
 		"Sales Person",
 		filters={"enabled": 1, "is_group": 0},
 		or_filters=or_filters,
-		fields=["name", "company", "establecimiento"],
+		fields=["name", "company", "establecimiento", "user"],
 		order_by="name asc",
 	)
 
@@ -217,6 +232,9 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 		ctx.otros_sales_persons = {
 			s.name: t.modelo_de_sales_person(s.name) for s in todos if s.name not in ctx.sales_persons
 		}
+		ctx.usuarios_extra = tuple(
+			dict.fromkeys(s.user for s in sps if s.name in ctx.sales_persons and s.get("user") and s.user != usuario)
+		)
 	ctx.moneda = frappe.get_cached_value("Company", ctx.company, "default_currency") if ctx.company else None
 	return ctx
 
@@ -265,7 +283,7 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	sps = frappe.get_all(
 		"Sales Person",
 		filters={"enabled": 1, "is_group": 0, "establecimiento": establecimiento, "employee": ["is", "set"]},
-		fields=["name", "employee"],
+		fields=["name", "employee", "user"],
 	)
 	if not sps:
 		return []
@@ -312,6 +330,11 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 				if s.employee == e.name and s.name not in de_la_tienda
 			},
 			ventas_propias=e.user_id in jefes,
+			usuarios_extra=tuple(
+				dict.fromkeys(
+					s.get("user") for s in sps if s.employee == e.name and s.get("user") and s.get("user") != e.user_id
+				)
+			),
 		)
 		for e in empleados
 		if e.user_id not in excluidos

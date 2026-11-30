@@ -1,8 +1,11 @@
-"""Consultas de oportunidades, actividades, cotizaciones y órdenes (con permisos de ERPNext).
+"""Consultas de oportunidades, actividades, cotizaciones y órdenes.
 
-Usan frappe.get_list, así que respetan los permisos del usuario. No hay límites
-silenciosos: ``limit_page_length=0`` trae todo lo que corresponde al universo,
-que ya está acotado por asesor, tablero (modelos y establecimientos), empresa y periodo.
+Las de oportunidades y cotizaciones del asesor se filtran por sus usuarios (el de su
+empleado y el «User» de sus Sales Person, como pide el negocio) y se leen con get_all:
+un asesor con permiso «solo lo propio» no vería las cotizaciones que creó el usuario
+puesto en su Sales Person. El filtro por usuario, tablero, empresa y periodo es el que
+limita lo que se ve. Las demás usan frappe.get_list y respetan los permisos. No hay
+límites silenciosos: ``limit_page_length=0`` trae todo el universo acotado.
 """
 
 import frappe
@@ -79,7 +82,7 @@ def oportunidades_abiertas(usuarios: list[str], t: ConfigTablero, company: str |
 	"""Universo: oportunidades del tablero, del asesor, con status distinto de Lost/Converted/Closed."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Opportunity",
 		filters=_filtros_tablero(t, company) + [["Opportunity", "status", "not in", list(STATUS_CERRADOS)]],
 		or_filters=_filtro_usuarios(usuarios),
@@ -93,7 +96,7 @@ def oportunidades_cerradas(usuarios: list[str], t: ConfigTablero, company: str |
 	"""Ganadas y perdidas cuyo último cambio cae dentro del periodo."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Opportunity",
 		filters=_filtros_tablero(t, company)
 		+ [
@@ -132,7 +135,7 @@ def oportunidades_creadas(usuarios: list[str], t: ConfigTablero, company: str | 
 	"""Oportunidades creadas en el rango (para conteos por mes y estado)."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Opportunity",
 		filters=_filtros_tablero(t, company) + [["Opportunity", "creation", "between", [desde, hasta]]],
 		or_filters=_filtro_usuarios(usuarios),
@@ -260,7 +263,7 @@ def cotizaciones_del_periodo(usuarios: list[str], t: ConfigTablero, company: str
 	}
 	if company:
 		filtros["company"] = company
-	return frappe.get_list(
+	return frappe.get_all(
 		"Quotation", filters=filtros, fields=CAMPOS_COTIZACION, order_by="transaction_date asc", limit_page_length=0
 	)
 
@@ -278,7 +281,7 @@ def cotizaciones_vigentes(usuarios: list[str], t: ConfigTablero, company: str | 
 	}
 	if company:
 		filtros["company"] = company
-	return frappe.get_list(
+	return frappe.get_all(
 		"Quotation", filters=filtros, fields=CAMPOS_COTIZACION, order_by="transaction_date asc", limit_page_length=0
 	)
 
