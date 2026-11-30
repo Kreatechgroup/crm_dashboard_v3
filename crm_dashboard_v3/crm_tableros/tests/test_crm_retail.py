@@ -497,3 +497,56 @@ class TestDatosRealesDelSitio(FrappeTestCase):
 		self.assertIn("lista", resultado)
 		self.assertLess(tablero, 3, f"get_tablero tardó {tablero:.2f} s")
 		self.assertLess(consolidado, 3, f"get_consolidado tardó {consolidado:.2f} s")
+
+
+class TestPanelesRetail(FrappeTestCase):
+	"""Datos del servidor para los paneles: visita de una cotización sin oportunidad,
+	antigüedad de las vencidas y contacto de la cotización."""
+
+	def test_visita_de_cotizacion_sin_oportunidad_es_del_mismo_asesor_y_de_su_ventana(self):
+		q = frappe._dict(name="QTN-1", owner="marielos@prueba.test", transaction_date=date(2026, 11, 5), opportunity=None)
+		visita = frappe._dict(name="VL-1", asesor="marielos@prueba.test", fecha_hora="2026-11-04 10:00:00")
+		with patch("frappe.get_all", return_value=[visita]) as get_all:
+			self.assertEqual(dia.visita_de_cotizacion(q).name, "VL-1")
+		filtros = get_all.call_args.kwargs["filters"]
+		self.assertEqual(filtros["asesor"], "marielos@prueba.test")
+		self.assertEqual(filtros["pidio_cotizacion"], "Si")
+		self.assertEqual(filtros["from_opportunity"], ["is", "not set"])
+		desde, hasta = filtros["fecha_hora"][1]
+		self.assertEqual(getdate(desde), date(2026, 11, 2))
+		self.assertEqual(getdate(hasta), date(2026, 11, 5))
+
+	def test_cotizacion_con_oportunidad_no_busca_visita(self):
+		q = frappe._dict(name="QTN-2", owner="m@prueba.test", transaction_date=date(2026, 11, 5), opportunity="OPTY-1")
+		with patch("frappe.get_all") as get_all:
+			self.assertIsNone(dia.visita_de_cotizacion(q))
+		get_all.assert_not_called()
+
+	def test_antiguedad_de_las_vencidas(self):
+		self.assertEqual(dia.grupo_antiguedad(0), "menos_30")
+		self.assertEqual(dia.grupo_antiguedad(29), "menos_30")
+		self.assertEqual(dia.grupo_antiguedad(30), "30_90")
+		self.assertEqual(dia.grupo_antiguedad(90), "30_90")
+		self.assertEqual(dia.grupo_antiguedad(91), "mas_90")
+
+	def test_vencidas_llevan_su_grupo_y_su_usuario(self):
+		ctx = _ctx(hoy=date(2026, 11, 30))
+		asesor = MagicMock(usuarios=["m@prueba.test"], nombre="Marielos")
+		filas = [
+			frappe._dict(name="QTN-A", owner="m@prueba.test", customer_name="A", base_grand_total=10, transaction_date=date(2026, 8, 1), valid_till=date(2026, 8, 15), opportunity=None),
+			frappe._dict(name="QTN-B", owner="m@prueba.test", customer_name="B", base_grand_total=5, transaction_date=date(2026, 11, 10), valid_till=date(2026, 11, 20), opportunity=None),
+		]
+		with patch.object(dia, "lista_ciclo", return_value=filas):
+			resultado = dia.detalle_ciclo(TABLERO, ctx, [asesor], "vencidas")
+		self.assertEqual([(f["name"], f["grupo"], f["usuario"]) for f in resultado], [("QTN-A", "mas_90", "m@prueba.test"), ("QTN-B", "menos_30", "m@prueba.test")])
+
+	def test_contacto_de_la_cotizacion(self):
+		q = frappe._dict(customer_name="CF", contact_display="Ana López", contact_mobile="+502 5555-0000", contact_email="ana@prueba.test")
+		k = api._contacto(q)
+		self.assertTrue(k["consumidor_final"])
+		self.assertEqual(k["nombre"], "Ana López")
+		self.assertEqual(k["whatsapp"], "50255550000")
+		self.assertEqual(k["correo"], "ana@prueba.test")
+		local = api._contacto(frappe._dict(customer_name="ARTIS S.A.", contact_mobile="5516 9197", company="Umob S.A."))
+		self.assertFalse(local["consumidor_final"])
+		self.assertEqual(local["whatsapp"], "50255169197")

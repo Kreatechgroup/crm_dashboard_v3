@@ -21,7 +21,10 @@ from crm_dashboard_v3.crm_tableros.common.formato import nombres_de_usuarios
 from crm_dashboard_v3.crm_tableros.common.tableros import tablero_de_oportunidad
 from crm_dashboard_v3.crm_tableros.retail import dia
 from crm_dashboard_v3.crm_tableros.retail.config import (
+	CODIGO_PAIS_POR_EMPRESA,
+	DIAS_CANDIDATAS_VISITA,
 	DIAS_CIERRE_POR_DEFECTO,
+	DIGITOS_TELEFONO_LOCAL,
 	DIAS_PROXIMO_CONTACTO,
 	RETAIL,
 	TABLERO,
@@ -142,6 +145,8 @@ def get_cotizacion(nombre: str):
 	return {
 		"name": q.name,
 		"cliente": q.customer_name or q.party_name,
+		"contacto": _contacto(q),
+		**_visita_pendiente(q, hoy),
 		"monto": flt(q.base_grand_total),
 		"status": q.status,
 		"docstatus": q.docstatus,
@@ -168,6 +173,46 @@ def get_cotizacion(nombre: str):
 			"tipos_actividad": [o for o in (campo_tipo.options or "").split("\n") if o] if campo_tipo else [],
 			"motivos": acciones.motivos_de_perdida_cotizacion(TABLERO.etapas),
 		},
+	}
+
+
+CONSUMIDOR_FINAL = ("CF", "C/F", "C.F.", "CONSUMIDOR FINAL")
+
+
+def _contacto(q) -> dict:
+	"""Contacto de la cotización (nombre, teléfono, correo) para llamar o escribir desde el panel.
+
+	Sale de la propia cotización, que ya se verificó: solo el asesor que la puede ver lo recibe.
+	"""
+	telefono = (q.get("contact_mobile") or q.get("contact_phone") or "").strip()
+	cliente = (q.customer_name or q.party_name or "").strip()
+	# WhatsApp: solo dígitos y con código de país (un número local recibe el de la empresa).
+	whatsapp = "".join(c for c in telefono if c.isdigit())
+	if whatsapp and len(whatsapp) <= DIGITOS_TELEFONO_LOCAL:
+		whatsapp = CODIGO_PAIS_POR_EMPRESA.get(q.get("company"), "") + whatsapp
+	return {
+		# Algunos contactos traen un guion al inicio («-Maria …»).
+		"nombre": (q.get("contact_display") or q.get("contact_person") or "").strip().lstrip("-").strip(),
+		"telefono": telefono,
+		"whatsapp": whatsapp,
+		"correo": (q.get("contact_email") or "").strip(),
+		"consumidor_final": cliente.upper() in CONSUMIDOR_FINAL,
+	}
+
+
+def _visita_pendiente(q, hoy) -> dict:
+	"""Cotización sin oportunidad: la visita desde la que se crea la oportunidad (especificación
+	Retail: visita y oportunidad quedan ligadas) y la ventana de fechas en que se buscó."""
+	if q.get("opportunity") or not q.transaction_date:
+		return {"visita": None, "ventana_visita": None}
+	v = dia.visita_de_cotizacion(q)
+	fila = None
+	if v:
+		candidatas = dia.candidatas_de_visitas([v], TABLERO).get(v.name, [])
+		fila = dia.fila_visita(v, candidatas, nombres_de_usuarios([v.asesor]), hoy)
+	return {
+		"visita": fila,
+		"ventana_visita": [str(add_days(q.transaction_date, -DIAS_CANDIDATAS_VISITA)), str(q.transaction_date)],
 	}
 
 

@@ -214,6 +214,55 @@ def candidatas_de_visitas(visitas: list, t) -> dict[str, list]:
 	return resultado
 
 
+def visita_de_cotizacion(q):
+	"""Visita pendiente de una cotización sin oportunidad: del mismo asesor (``owner`` de la
+	cotización), que pidió cotización, sin oportunidad, entre ``DIAS_CANDIDATAS_VISITA`` días
+	antes de la cotización y su fecha. La más cercana a la cotización; None si no hay.
+
+	Visit Log no guarda el cliente, por eso se busca por asesor y fecha.
+	get_all: la cotización ya se verificó; solo se busca la visita de su asesor.
+	"""
+	if q.get("opportunity") or not q.get("transaction_date"):
+		return None
+	dia = getdate(q.transaction_date)
+	visitas = frappe.get_all(
+		"Visit Log",
+		filters={
+			"docstatus": 1,
+			"asesor": q.owner,
+			"pidio_cotizacion": SI,
+			"from_opportunity": ["is", "not set"],
+			"fecha_hora": [
+				"between",
+				[datetime.combine(add_days(dia, -DIAS_CANDIDATAS_VISITA), time.min), datetime.combine(dia, time.max)],
+			],
+		},
+		fields=[
+			"name",
+			"asesor",
+			"fecha_hora",
+			"source",
+			"establecimiento",
+			"custom_tipo_tercero",
+			"custom_empresa",
+			"comentario",
+		],
+		order_by="fecha_hora desc",
+		limit_page_length=1,
+	)
+	return visitas[0] if visitas else None
+
+
+# Antigüedad de las cotizaciones vencidas en «Cerrar el ciclo» (días desde que vencieron).
+GRUPOS_ANTIGUEDAD = (("menos_30", 29), ("30_90", 90))
+GRUPO_MAS_ANTIGUO = "mas_90"
+
+
+def grupo_antiguedad(dias_vencida: int) -> str:
+	"""menos_30 (0–29 días), 30_90 (30–90) o mas_90 (más de 90)."""
+	return next((clave for clave, tope in GRUPOS_ANTIGUEDAD if dias_vencida <= tope), GRUPO_MAS_ANTIGUO)
+
+
 # ---------------------------------------------------------------------------
 # Cálculos
 # ---------------------------------------------------------------------------
@@ -281,7 +330,7 @@ def lista_de_hoy(cotizaciones: list, cfg, hoy, nombre_de: dict) -> tuple[list, l
 	return lista, viejas
 
 
-def _fila_visita(v, candidatas: list, nombre_de: dict, hoy) -> dict:
+def fila_visita(v, candidatas: list, nombre_de: dict, hoy) -> dict:
 	return {
 		"name": v.name,
 		"fecha_hora": str(v.fecha_hora),
@@ -335,7 +384,7 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 			a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
 		)
 		meta = sum(metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company).values())
-		por_asesor[a.usuario] = {"facturado": sum(f.monto for f in facturas), "facturas": len({f.name for f in facturas}), "meta": meta}
+		por_asesor[a.usuario] = {"facturado": sum(f.monto for f in facturas), "facturas": sorted({f.name for f in facturas}), "meta": meta}
 
 	visitas = visitas_del_mes(usuarios, ctx)
 
@@ -380,6 +429,7 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 				{
 					"empleado": a.empleado,
 					"nombre": a.nombre,
+					"usuarios": a.usuarios,
 					"ventas_propias": a.ventas_propias,
 					"facturado": d["facturado"],
 					"meta": d["meta"],
@@ -413,6 +463,13 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 			"cierre_industria": list(CIERRE_INDUSTRIA),
 			"dia": (ctx.dia_de_corte - ctx.desde).days + 1,
 			"dias_mes": (ctx.hasta - ctx.desde).days + 1,
+			# Registros que forman cada número (cada número abre su lista en ERPNext).
+			"nombres": {
+				"facturado": sorted({n for d in por_asesor.values() for n in d["facturas"]}),
+				"visitas": [v.name for v in visitas],
+				"cotizaron": [v.name for v in visitas if v.pidio_cotizacion == SI],
+				"compraron": [v.name for v in visitas if v.cliente_compro == SI],
+			},
 		},
 		"lista": lista,
 		"semaforo_dias": {"verde": cfg.dias_verde_max, "amarillo": cfg.dias_amarillo_max, "rojo": DIAS_ROJO_MAX},
@@ -425,7 +482,7 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 			"borradores": {"cantidad": suma_ciclo("borradores", "cantidad"), "desde": mas_antigua("borradores")},
 			"viejas": {"cantidad": len(viejas), "monto": sum(f["monto"] for f in viejas)},
 		},
-		"visitas_sin_oportunidad": [_fila_visita(v, candidatas.get(v.name, []), nombre_de, hoy) for v in sin_oportunidad],
+		"visitas_sin_oportunidad": [fila_visita(v, candidatas.get(v.name, []), nombre_de, hoy) for v in sin_oportunidad],
 		"resumen": resumen,
 		"vista_tienda": vista_tienda,
 	}
@@ -440,8 +497,9 @@ def detalle_ciclo(t, ctx, asesores: list, tipo: str) -> list:
 		return viejas
 	if tipo not in ("vencidas", "borradores"):
 		frappe.throw(_("Tipo desconocido: {0}").format(tipo))
-	return [
-		{
+	filas = []
+	for q in lista_ciclo(usuarios, ctx.company, tipo, ctx.hoy):
+		fila = {
 			"name": q.name,
 			"cliente": q.customer_name or q.party_name,
 			"monto": flt(q.base_grand_total),
@@ -449,6 +507,9 @@ def detalle_ciclo(t, ctx, asesores: list, tipo: str) -> list:
 			"valid_till": str(q.valid_till) if q.valid_till else None,
 			"oportunidad": q.opportunity,
 			"asesor": nombre_de.get(q.owner, ""),
+			"usuario": q.owner,
 		}
-		for q in lista_ciclo(usuarios, ctx.company, tipo, ctx.hoy)
-	]
+		if tipo == "vencidas" and q.valid_till:
+			fila["grupo"] = grupo_antiguedad((getdate(ctx.hoy) - getdate(q.valid_till)).days)
+		filas.append(fila)
+	return filas

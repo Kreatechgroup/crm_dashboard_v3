@@ -112,6 +112,10 @@ DIAS_CIERRE_POR_DEFECTO = 14
 DIAS_CANDIDATAS_VISITA = 3
 # Referencia de la industria para el cierre (compras ÷ visitas), en %.
 CIERRE_INDUSTRIA = (8, 15)
+# Código de país para el enlace de WhatsApp cuando el teléfono de la cotización es local
+# (8 dígitos o menos), según la empresa de la cotización.
+CODIGO_PAIS_POR_EMPRESA = {"Umob S.A.": "502", "Grupo Creative, S.A. / Panamá": "507"}
+DIGITOS_TELEFONO_LOCAL = 8
 
 TABLERO = ConfigTablero(
 	clave="retail",
