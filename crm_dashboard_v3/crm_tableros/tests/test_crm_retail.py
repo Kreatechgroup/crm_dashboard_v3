@@ -1,0 +1,354 @@
+"""CRM Retail: criterios de aceptación de la especificación Retail (§6) y reglas propias.
+
+1. El asesor ve su mes en curso sin configurar nada, con su nombre (no su correo ni su puesto).
+2. El facturado de Marielos de octubre coincide con el reporte de comisiones (Consolidado
+   Ventas Retail) del mismo periodo.
+3. Una cotización con 8 días sin contacto sale en rojo; con 15 ya no está en la lista
+   sino en «Cerrar el ciclo».
+4. No se puede dar por perdida una cotización sin elegir motivo.
+5. «Crear oportunidad» deja la visita y la oportunidad ligadas en los dos sentidos.
+6. La página carga en menos de 3 segundos con un mes de datos.
+
+Las pruebas que leen datos reales del sitio de pruebas (2 y 6) se saltan si no existen;
+las demás no escriben en la base.
+"""
+
+import time
+from datetime import date
+from unittest.mock import MagicMock, patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
+
+from crm_dashboard_v3.crm_tableros.common import alcance, contexto, metas, ventas
+from crm_dashboard_v3.crm_tableros.common.contexto import Contexto
+from crm_dashboard_v3.crm_tableros.common.etapas import etapa_efectiva
+from crm_dashboard_v3.crm_tableros.common.tableros import tablero_de
+from crm_dashboard_v3.crm_tableros.retail import api, dia
+from crm_dashboard_v3.crm_tableros.retail.config import ABITO_GT, ABITO_PA, RETAIL, TABLERO
+
+SP_ASESORA = "Asesor Retail Prueba - UM"
+SP_JEFE_PA = "Jefe de Showroom PA Prueba"
+MARIELOS_SP = "Asesor Retail María Moreira - UM"
+MARIELOS = "mmoreira@abitolatam.com"
+
+
+def _ctx(es_jefe=False, **campos):
+	hoy = getdate(nowdate())
+	base = {
+		"usuario": "asesora@prueba.test",
+		"nombre": "Asesora de prueba",
+		"desde": get_first_day(hoy),
+		"hasta": add_days(get_first_day(hoy), 29),
+		"hoy": hoy,
+		"empleado": "EMP-PRUEBA",
+		"company": "Umob S.A.",
+		"establecimiento": ABITO_GT,
+		"sales_persons": {SP_ASESORA: RETAIL},
+		"es_jefe": es_jefe,
+	}
+	base.update(campos)
+	return Contexto(**base)
+
+
+def _cot(name, dias_cotizacion, opportunity="OPTY-1", valid_till=None, owner="asesora@prueba.test", monto=1000):
+	hoy = getdate(nowdate())
+	return frappe._dict(
+		name=name,
+		owner=owner,
+		customer_name=f"Cliente {name}",
+		party_name=None,
+		base_grand_total=monto,
+		transaction_date=add_days(hoy, -dias_cotizacion),
+		valid_till=valid_till or add_days(hoy, 30),
+		opportunity=opportunity,
+	)
+
+
+class TestConfiguracionRetail(FrappeTestCase):
+	def test_las_oportunidades_retail_de_abito_son_de_crm_retail(self):
+		self.assertEqual(tablero_de(RETAIL, ABITO_GT), TABLERO)
+		self.assertEqual(tablero_de(RETAIL, ABITO_PA), TABLERO)
+		# Proyectos de Abito y Retail de Plus no son de este tablero.
+		self.assertNotEqual(tablero_de("Proyectos", ABITO_GT), TABLERO)
+		self.assertNotEqual(tablero_de(RETAIL, "Plus Fontabella Importado"), TABLERO)
+
+	def test_etapas_cotizada_seguimiento_ganada_perdida(self):
+		self.assertEqual([e.titulo for e in TABLERO.etapas.etapas], ["Cotizada", "Seguimiento", "Ganada", "Perdida"])
+		self.assertEqual(TABLERO.etapas.por_status("Converted").titulo, "Ganada")
+		self.assertEqual(TABLERO.etapas.por_status("Lost").titulo, "Perdida")
+		# Los valores viejos de embudo_state_v2 se leen como etapas Retail.
+		self.assertEqual(etapa_efectiva({"embudo_state_v2": "Presentar cotización"}, TABLERO.etapas).titulo, "Cotizada")
+		self.assertEqual(etapa_efectiva({"embudo_state_v2": "Dar seguimiento"}, TABLERO.etapas).titulo, "Seguimiento")
+
+	def test_seguimiento_exige_monto_fecha_y_cotizacion(self):
+		from crm_dashboard_v3.crm_tableros.common import etapas
+
+		rel = MagicMock(cotizaciones_enviadas=[], ultima_actividad=None)
+		doc = frappe._dict(opportunity_amount=0, expected_closing=None)
+		falta = etapas.faltantes(doc, TABLERO.etapas.etapa("seg"), TABLERO.etapas, rel)
+		self.assertEqual(len(falta), 3)
+		doc = frappe._dict(opportunity_amount=500, expected_closing="2026-12-15")
+		rel.cotizaciones_enviadas = [frappe._dict(name="QTN-1")]
+		self.assertEqual(etapas.faltantes(doc, TABLERO.etapas.etapa("seg"), TABLERO.etapas, rel), [])
+
+
+class TestAlcanceRetail(FrappeTestCase):
+	def test_asesor_ve_su_mes_en_curso_con_su_nombre(self):
+		"""Criterio 1: sin configurar nada, el mes en curso y su nombre (no correo ni puesto)."""
+		empleados = [frappe._dict(name="EMP-A", employee_name="Marielos Moreira", status="Active")]
+		sps = [frappe._dict(name=SP_ASESORA, company="Umob S.A.", establecimiento=ABITO_GT)]
+		with (
+			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
+			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
+			patch.object(contexto, "es_jefe", return_value=False),
+			patch("frappe.get_cached_value", return_value="GTQ"),
+		):
+			ctx = contexto.obtener(TABLERO, usuario="asesora@prueba.test")
+		self.assertEqual(ctx.desde, get_first_day(getdate(nowdate())))
+		with patch.object(contexto, "obtener", return_value=ctx):
+			a = alcance.obtener(TABLERO)
+		self.assertEqual(a.base["titulo"], "Mi día · Marielos Moreira")
+		self.assertNotIn("@", a.base["titulo"])
+		self.assertNotIn("Asesor Retail", a.base["titulo"])
+		self.assertEqual(a.base["mes"], getdate(nowdate()).strftime("%Y-%m"))
+
+	def _jefe(self, roles, sps):
+		empleados = [frappe._dict(name="EMP-J", employee_name="Jefa", status="Active")]
+		with (
+			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
+			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
+			patch.object(contexto, "establecimientos_con_asesores", return_value=[ABITO_PA, ABITO_GT]),
+			patch("frappe.get_roles", return_value=roles),
+			patch("frappe.db.get_value", return_value="Grupo Creative, S.A. / Panamá"),
+			patch("frappe.get_cached_value", return_value="USD"),
+		):
+			return contexto.obtener(TABLERO, usuario="jefa@prueba.test")
+
+	def test_jefe_de_showroom_ve_solo_su_tienda(self):
+		sps = [
+			frappe._dict(name="Asesor Retail Prueba - UM", company="Umob S.A.", establecimiento=ABITO_GT),
+			frappe._dict(name=SP_JEFE_PA, company="Grupo Creative, S.A. / Panamá", establecimiento=ABITO_PA),
+		]
+		ctx = self._jefe(["Jefe de Abito"], sps)
+		self.assertTrue(ctx.es_jefe)
+		self.assertEqual(ctx.establecimientos, [ABITO_PA])
+		self.assertEqual(ctx.establecimiento, ABITO_PA)
+
+	def test_gerente_elige_la_tienda_antes_de_ver_datos(self):
+		ctx = self._jefe(["Gerente de negocios retail"], [])
+		self.assertTrue(ctx.pedir_establecimiento)
+		self.assertIsNone(ctx.establecimiento)
+		with patch.object(contexto, "obtener", return_value=ctx):
+			resultado = api.get_tablero()
+		self.assertTrue(resultado["pedir_establecimiento"])
+		self.assertNotIn("lista", resultado)
+		self.assertEqual({t["nombre"] for t in resultado["tiendas"]}, {"Abito Fontabella", "Abito Panamá · Dream Plaza"})
+
+	def test_jefe_de_tienda_aparece_con_ventas_propias_y_el_gerente_no(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
+				return []
+			return {
+				"Sales Person": [
+					frappe._dict(name="Asesor Retail PA Tania", employee="EMP-T"),
+					frappe._dict(name=SP_JEFE_PA, employee="EMP-J"),
+					frappe._dict(name="Gerente de Negocios Retail PA Prueba", employee="EMP-G"),
+				],
+				"Employee": [
+					frappe._dict(name="EMP-T", employee_name="Tania", user_id="tania@prueba.test"),
+					frappe._dict(name="EMP-J", employee_name="Andrea", user_id="andrea@prueba.test"),
+					frappe._dict(name="EMP-G", employee_name="Antonio", user_id="antonio@prueba.test"),
+				],
+				"Has Role": [
+					frappe._dict(parent="andrea@prueba.test", role="Jefe de Abito"),
+					frappe._dict(parent="antonio@prueba.test", role="Gerente de negocios retail"),
+					frappe._dict(parent="antonio@prueba.test", role="Jefe de Abito"),
+				],
+			}[doctype]
+
+		with patch("frappe.get_all", side_effect=get_all):
+			asesores = contexto.asesores_de_tienda(TABLERO, ABITO_PA)
+		self.assertEqual([a.nombre for a in asesores], ["Andrea", "Tania"])
+		andrea = asesores[0]
+		self.assertTrue(andrea.ventas_propias)
+		self.assertEqual(andrea.sales_persons_de_meta, {})
+		self.assertEqual(set(andrea.sales_persons_de_ventas), {SP_JEFE_PA})
+		self.assertFalse(asesores[1].ventas_propias)
+
+	def test_meta_de_la_tienda_es_la_del_jefe_de_showroom(self):
+		with (
+			patch("frappe.get_all", return_value=[SP_JEFE_PA]) as get_all,
+			patch.object(metas, "meta_total", return_value={"monto": 110000, "metas": ["M-1"]}),
+		):
+			meta = metas.meta_de_tienda(TABLERO, ABITO_PA, date(2026, 10, 1), date(2026, 10, 31))
+		self.assertEqual(meta, {RETAIL: 110000})
+		self.assertEqual(get_all.call_args.kwargs["filters"]["name"], ["like", "%Jefe de Showroom%"])
+
+
+class TestListaDeHoy(FrappeTestCase):
+	def _lista(self, cotizaciones, actividades=None):
+		with patch(
+			"crm_dashboard_v3.crm_tableros.common.consultas.ultimas_actividades", return_value=actividades or {}
+		):
+			return dia.lista_de_hoy(cotizaciones, TABLERO.etapas, getdate(nowdate()), {"asesora@prueba.test": "Asesora"})
+
+	def test_8_dias_rojo_y_15_dias_pasa_a_cerrar_el_ciclo(self):
+		"""Criterio 3."""
+		lista, viejas = self._lista([_cot("QTN-8", 8), _cot("QTN-15", 15, opportunity="OPTY-2")])
+		self.assertEqual([q["name"] for q in lista], ["QTN-8"])
+		self.assertEqual(lista[0]["semaforo"]["clave"], "rojo")
+		self.assertEqual(lista[0]["semaforo"]["texto"], "Rojo")
+		self.assertEqual([q["name"] for q in viejas], ["QTN-15"])
+
+	def test_semaforo_y_orden(self):
+		lista, _v = self._lista(
+			[_cot("V", 2, "O1"), _cot("A4", 4, "O2"), _cot("R14", 14, "O3"), _cot("A7", 7, "O4"), _cot("R9", 9, "O5")]
+		)
+		self.assertEqual([q["name"] for q in lista], ["R14", "R9", "A7", "A4", "V"])
+		self.assertEqual([q["semaforo"]["clave"] for q in lista], ["rojo", "rojo", "amarillo", "amarillo", "verde"])
+
+	def test_la_ultima_actividad_reinicia_los_dias(self):
+		hoy = getdate(nowdate())
+		lista, viejas = self._lista([_cot("QTN-20", 20, "OPTY-9")], {"OPTY-9": frappe._dict(created_on=add_days(hoy, -1))})
+		self.assertEqual(viejas, [])
+		self.assertEqual(lista[0]["dias"], 1)
+		self.assertEqual(lista[0]["semaforo"]["clave"], "verde")
+
+	def test_etiquetas_vence_manana_y_sin_oportunidad(self):
+		hoy = getdate(nowdate())
+		lista, _v = self._lista([_cot("QTN-S", 1, opportunity=None, valid_till=add_days(hoy, 1))])
+		self.assertTrue(lista[0]["vence_manana"])
+		self.assertIsNone(lista[0]["oportunidad"])
+
+
+class TestIndicadores(FrappeTestCase):
+	def test_proyeccion_al_cierre(self):
+		ctx = _ctx(desde=date(2026, 10, 1), hasta=date(2026, 10, 31), hoy=date(2026, 10, 10))
+		self.assertAlmostEqual(dia.proyeccion(1000, ctx), 3100)
+
+	def test_estado_con_texto_y_ventas_propias(self):
+		ctx = _ctx(desde=date(2026, 10, 1), hasta=date(2026, 10, 31), hoy=date(2026, 10, 31))
+		self.assertEqual(dia.estado_de(100, 100, ctx)["texto"], "Llegó a meta")
+		propio = dia.estado_de(100, 0, ctx, ventas_propias=True)
+		self.assertIsNone(propio["clave"])
+		self.assertIn("sin meta individual", propio["texto"])
+
+
+class TestPerderSinMotivo(FrappeTestCase):
+	def test_no_se_puede_perder_sin_motivo(self):
+		"""Criterio 4: ni vacío ni «Especificar motivo»; se rechaza antes de tocar la cotización."""
+		from crm_dashboard_v3.crm_tableros.common import acciones
+
+		for motivo in ("", None, "Especificar motivo"):
+			with self.assertRaises(frappe.ValidationError):
+				acciones.perder_cotizacion("QTN-NO-EXISTE", TABLERO, motivo, sin_oportunidad=True)
+
+
+class TestVisitaYOportunidad(FrappeTestCase):
+	def _visita(self):
+		visita = MagicMock(
+			docstatus=1,
+			company="Umob S.A.",
+			source="Walk In",
+			establecimiento=ABITO_GT,
+			asesor="asesora@prueba.test",
+			comentario="Busca sillas",
+			from_opportunity=None,
+		)
+		visita.name = "VL-1"
+		visita.get.side_effect = lambda campo, default=None: getattr(visita, campo, default)
+		return visita
+
+	def test_crear_oportunidad_liga_la_visita_en_los_dos_sentidos(self):
+		"""Criterio 5 (sin escribir: el guardado se simula)."""
+		visita = self._visita()
+		creada = {}
+
+		def get_doc(datos, *args):
+			if isinstance(datos, str):
+				return visita
+			op = MagicMock()
+			op.name = "OPTY-NUEVA"
+			op.set.side_effect = lambda campo, valor: creada.update({campo: valor})
+			creada["datos"] = datos
+			return op
+
+		with patch("frappe.get_doc", side_effect=get_doc), patch("frappe.has_permission", return_value=True):
+			r = api.crear_oportunidad_de_visita("VL-1", "Customer", "CLI-1", 1500, "Sillas")
+		self.assertEqual(r["name"], "OPTY-NUEVA")
+		self.assertEqual(creada["custom_visit_log"], "VL-1")
+		self.assertEqual(visita.from_opportunity, "OPTY-NUEVA")
+		visita.save.assert_called_once()
+		d = creada["datos"]
+		self.assertEqual(d["sales_model"], RETAIL)
+		self.assertEqual(d["source"], "Walk In")
+		self.assertEqual(d["establecimiento_lista"], ABITO_GT)
+		self.assertEqual(d["requerimiento"], "Busca sillas")
+		self.assertEqual(getdate(d["expected_closing"]), add_days(getdate(nowdate()), 14))
+
+	def test_crear_oportunidad_exige_cliente_monto_y_tipo(self):
+		with patch("frappe.get_doc", return_value=self._visita()):
+			with self.assertRaises(frappe.ValidationError):
+				api.crear_oportunidad_de_visita("VL-1", "Customer", "", 0, "")
+
+	def test_no_se_liga_una_visita_que_ya_tiene_oportunidad(self):
+		visita = self._visita()
+		visita.from_opportunity = "OPTY-OTRA"
+		with patch("frappe.get_doc", return_value=visita):
+			with self.assertRaises(frappe.ValidationError):
+				api.vincular_oportunidad_a_visita("VL-1", "OPTY-1")
+
+
+class TestDatosRealesDelSitio(FrappeTestCase):
+	"""Lectura del sitio de pruebas (copia de producción). Se saltan si faltan los datos."""
+
+	def test_facturado_de_marielos_de_octubre_coincide_con_el_consolidado(self):
+		"""Criterio 2. El consolidado es una foto del día en que se envió: si después se cambió el
+		Sales Person en Comisiones Asesor de una orden (queda en su Version), esa factura se
+		descuenta de la comparación. En la copia de pruebas es SO-08688 (SINV-15120), corregida
+		el 5 nov, después del consolidado del 1 nov."""
+		nombre = f"{MARIELOS_SP}-2026-10-31"
+		consolidado = frappe.db.get_value(
+			"Consolidado Ventas Retail",
+			{"name": nombre, "docstatus": 1},
+			["total_sin_iva", "total_facturas", "modified"],
+			as_dict=True,
+		)
+		if not consolidado:
+			self.skipTest(f"No existe el Consolidado Ventas Retail {nombre} en este sitio.")
+		filas = ventas.facturas_atribuidas(
+			{MARIELOS_SP: RETAIL}, MARIELOS, "Umob S.A.", date(2026, 10, 1), date(2026, 10, 31), RETAIL
+		)
+		ordenes = list({f.sales_order for f in filas if f.sales_order})
+		cambiadas = set(
+			frappe.get_all(
+				"Version",
+				filters={
+					"ref_doctype": "Sales Order",
+					"docname": ["in", ordenes or [""]],
+					"creation": [">", consolidado.modified],
+					"data": ["like", "%comisiones_asesor%"],
+				},
+				pluck="docname",
+			)
+		)
+		comparables = [f for f in filas if f.sales_order not in cambiadas]
+		self.assertAlmostEqual(sum(f.monto for f in comparables), flt(consolidado.total_sin_iva), places=0)
+		self.assertEqual(len({f.name for f in comparables}), consolidado.total_facturas)
+
+	def test_la_pagina_carga_en_menos_de_3_segundos(self):
+		"""Criterio 6: la vista de tienda de Abito Fontabella con octubre completo."""
+		if not frappe.db.exists("Sales Person", {"establecimiento": ABITO_GT, "enabled": 1}):
+			self.skipTest("El sitio no tiene asesores de Abito Fontabella.")
+		with patch("frappe.get_roles", return_value=["System Manager"]):
+			inicio = time.perf_counter()
+			resultado = api.get_tablero(mes="2026-10", establecimiento=ABITO_GT)
+			tablero = time.perf_counter() - inicio
+			inicio = time.perf_counter()
+			api.get_consolidado(mes="2026-10", establecimiento=ABITO_GT)
+			consolidado = time.perf_counter() - inicio
+		self.assertIn("lista", resultado)
+		self.assertLess(tablero, 3, f"get_tablero tardó {tablero:.2f} s")
+		self.assertLess(consolidado, 3, f"get_consolidado tardó {consolidado:.2f} s")
