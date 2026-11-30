@@ -6,9 +6,30 @@ const API_RETAIL = "crm_dashboard_v3.crm_tableros.retail.api.";
 // Visitas sin oportunidad visibles antes de «Ver todas».
 const VISITAS_VISIBLES = 8;
 
+// Funciones de common.js que usa esta página. Si el navegador trae en caché un common.js
+// viejo le faltará alguna: se avisa en la página en vez de dejarla en blanco.
+const COMUNES_RETAIL = ["TableroBase", "VistasDelMes", "llamar", "abrir_lista", "confirmar", "plural"];
+
+// Aviso de carga fallida: no depende de common.js ni de common.css (pueden ser los que fallaron).
+function aviso_fallo_retail($contenedor, error) {
+	console.error("CRM Retail: no se pudo cargar la página.", error);
+	$contenedor.html(`
+		<div class="alert alert-warning" role="alert" style="margin: 24px 0;">
+			<p style="margin: 0 0 4px;"><strong>${__("No se pudo cargar CRM Retail.")}</strong></p>
+			<p style="margin: 0;">${__("Recarga la página con Ctrl+Shift+R (Cmd+Shift+R en Mac). Si sigue fallando, avisa a soporte.")}</p>
+		</div>`);
+}
+
 frappe.pages["crm-retail"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("CRM Retail"), single_column: true });
-	wrapper.tablero = new TableroRetail(page);
+	try {
+		const comunes = window.crm_tableros || {};
+		const faltan = COMUNES_RETAIL.filter((nombre) => typeof comunes[nombre] !== "function");
+		if (faltan.length) throw new Error(`common.js desactualizado o sin cargar; faltan: crm_tableros.${faltan.join(", crm_tableros.")}`);
+		wrapper.tablero = new TableroRetail(page);
+	} catch (error) {
+		aviso_fallo_retail($(page.main), error);
+	}
 };
 
 frappe.pages["crm-retail"].on_page_show = function (wrapper) {
@@ -16,7 +37,12 @@ frappe.pages["crm-retail"].on_page_show = function (wrapper) {
 	if (wrapper.tablero && wrapper.tablero.datos) wrapper.tablero.cargar();
 };
 
-class TableroRetail extends crm_tableros.VistasDelMes(crm_tableros.TableroBase) {
+// Se declara al cargar el script: con un common.js viejo no debe romper aquí (ver on_page_load).
+const BaseRetail = (window.crm_tableros && crm_tableros.VistasDelMes ? crm_tableros.VistasDelMes : (B) => B)(
+	(window.crm_tableros && crm_tableros.TableroBase) || class {}
+);
+
+class TableroRetail extends BaseRetail {
 	constructor(page) {
 		super(page, { metodo: API_RETAIL + "get_tablero", titulo: __("CRM Retail") });
 		Object.assign(this.estado, {
@@ -111,6 +137,14 @@ class TableroRetail extends crm_tableros.VistasDelMes(crm_tableros.TableroBase) 
 		return crm_tableros.llamar(API_RETAIL + "get_consolidado", this.args(), { mensaje: __("Calculando consolidado…") }).then((c) => {
 			this.consolidado = c;
 			this.pintar_consolidado();
+		});
+	}
+
+	// Si la primera carga o el pintado fallan, el aviso en lugar de una página en blanco.
+	cargar() {
+		return super.cargar().catch((error) => {
+			if (error instanceof Error || !this.$body.children().length) aviso_fallo_retail(this.$body, error);
+			throw error;
 		});
 	}
 

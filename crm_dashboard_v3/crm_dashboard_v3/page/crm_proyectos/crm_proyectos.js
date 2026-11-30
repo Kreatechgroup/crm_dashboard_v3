@@ -15,7 +15,7 @@ const CLAVE_AYUDA = "crm-proyectos:ayuda-abierta";
 
 // Funciones de common.js que usa esta página. Si el navegador trae en caché un common.js
 // viejo le faltará alguna: se avisa en la página en vez de dejarla en blanco.
-const COMUNES_REQUERIDAS = ["TableroBase", "llamar", "llamar_en_linea", "abrir_lista", "confirmar", "cortar_lista", "plural"];
+const COMUNES_REQUERIDAS = ["TableroBase", "VistasDelMes", "llamar", "llamar_en_linea", "abrir_lista", "confirmar", "cortar_lista", "plural"];
 
 // Aviso de carga fallida. No depende de common.js ni de common.css (pueden ser los que
 // fallaron): solo Frappe y el estilo .alert del escritorio. El error real va a la consola (F12).
@@ -55,7 +55,11 @@ frappe.pages["crm-proyectos"].on_page_show = function (wrapper) {
 	}
 };
 
-class TableroProyectos extends crm_tableros.VistasDelMes(crm_tableros.TableroBase) {
+// La clase se declara al cargar el script: con un common.js viejo (sin VistasDelMes) no debe
+// romper aquí, para que on_page_load alcance a mostrar el aviso de carga fallida.
+const BaseProyectos = (crm_tableros.VistasDelMes || ((B) => B))(crm_tableros.TableroBase || class {});
+
+class TableroProyectos extends BaseProyectos {
 	constructor(page) {
 		super(page, { metodo: API_PROYECTOS + "get_tablero", titulo: __("CRM Proyectos") });
 		Object.assign(this.estado, {
