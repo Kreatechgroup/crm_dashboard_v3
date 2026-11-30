@@ -50,6 +50,39 @@ crm_tableros.abrir_lista = (doctype, nombres) => {
 	frappe.set_route("List", doctype, "List");
 };
 
+// Panel lateral como diálogo modal: su nombre accesible es su primer título (h2).
+crm_tableros.titular_panel = ($panel) => {
+	const $h = $panel.find("h2").first();
+	if ($h.length) {
+		$h.attr("id", "crm-panel-titulo");
+		$panel.attr("aria-labelledby", "crm-panel-titulo").removeAttr("aria-label");
+	} else {
+		$panel.removeAttr("aria-labelledby").attr("aria-label", __("Detalle"));
+	}
+};
+
+// Con el panel abierto, Tab y Shift+Tab dan la vuelta dentro de él (el fondo está bloqueado).
+crm_tableros.atrapar_foco = (ev, panel) => {
+	const enfocables = Array.from(
+		panel.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+	).filter((el) => el.offsetParent !== null);
+	if (!enfocables.length) {
+		ev.preventDefault();
+		panel.focus();
+		return;
+	}
+	const primero = enfocables[0];
+	const ultimo = enfocables[enfocables.length - 1];
+	const dentro = panel.contains(document.activeElement);
+	if (ev.shiftKey && (document.activeElement === primero || document.activeElement === panel || !dentro)) {
+		ev.preventDefault();
+		ultimo.focus();
+	} else if (!ev.shiftKey && (document.activeElement === ultimo || !dentro)) {
+		ev.preventDefault();
+		primero.focus();
+	}
+};
+
 crm_tableros.llamar = (method, args, opciones = {}) =>
 	frappe
 		.call({ method, args, freeze: opciones.freeze !== false, freeze_message: opciones.mensaje })
@@ -305,6 +338,11 @@ crm_tableros.TableroBase = class TableroBase {
 	// ------------------------------------------------------------------
 
 	enlazar_eventos_base() {
+		this.$body.on("keydown", (ev) => {
+			if (ev.key !== "Tab") return;
+			const $p = this.$body.find(".crm-panel");
+			if ($p.length && !$p.prop("hidden")) crm_tableros.atrapar_foco(ev, $p[0]);
+		});
 		this.$body.on("click", "button[data-accion]", (ev) => {
 			ev.preventDefault();
 			const $t = $(ev.currentTarget);

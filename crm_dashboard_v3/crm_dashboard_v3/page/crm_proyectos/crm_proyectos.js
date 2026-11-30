@@ -15,7 +15,7 @@ const CLAVE_AYUDA = "crm-proyectos:ayuda-abierta";
 
 // Funciones de common.js que usa esta página. Si el navegador trae en caché un common.js
 // viejo le faltará alguna: se avisa en la página en vez de dejarla en blanco.
-const COMUNES_REQUERIDAS = ["TableroBase", "VistasDelMes", "llamar", "llamar_en_linea", "abrir_lista", "confirmar", "cortar_lista", "plural"];
+const COMUNES_REQUERIDAS = ["TableroBase", "VistasDelMes", "llamar", "llamar_en_linea", "abrir_lista", "confirmar", "cortar_lista", "plural", "titular_panel", "atrapar_foco"];
 
 // Aviso de carga fallida. No depende de common.js ni de common.css (pueden ser los que
 // fallaron): solo Frappe y el estilo .alert del escritorio. El error real va a la consola (F12).
@@ -240,7 +240,7 @@ class TableroProyectos extends BaseProyectos {
 				<div class="crm-cerradas-wrap">${this.html_cerradas()}</div>
 			</div>
 			<div class="crm-panel-fondo" data-accion="cerrar-panel" hidden></div>
-			<aside class="crm-card crm-panel" role="dialog" aria-modal="false" aria-label="${__("Detalle")}" tabindex="-1" hidden></aside>
+			<aside class="crm-card crm-panel" role="dialog" aria-modal="true" aria-label="${__("Detalle")}" tabindex="-1" hidden></aside>
 			${this.historico ? this.html_historico() : `<section class="crm-historico crm-card">${this.html_cargando()}</section>`}`;
 	}
 
@@ -732,6 +732,7 @@ class TableroProyectos extends BaseProyectos {
 		const estaba = !$p.prop("hidden");
 		$p.html(detalle ? this.html_detalle() : abierto ? this.html_lista() : "");
 		$p.prop("hidden", !abierto);
+		crm_tableros.titular_panel($p);
 		this.$body.find(".crm-panel-fondo").prop("hidden", !abierto);
 		if (abierto && !estaba) $p.trigger("focus");
 		if (abierto) $p.scrollTop(estaba ? $p.scrollTop() : 0);
@@ -1874,6 +1875,7 @@ class TableroProyectos extends BaseProyectos {
 			this.reemplazar_zona($p.find(".crm-zona-primaria"), this.html_primaria());
 			this.reemplazar_zona($p.find(".crm-zona-otras"), this.html_otras_acciones());
 		}
+		crm_tableros.titular_panel($p);
 	}
 
 	// KPI, avisos, Mi día y embudo recalculados sin congelar la pantalla ni tocar el panel.
