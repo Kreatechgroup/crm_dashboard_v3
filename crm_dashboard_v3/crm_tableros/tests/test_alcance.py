@@ -33,6 +33,17 @@ def _ctx(es_jefe=False, **campos):
 	return Contexto(**base)
 
 
+def _tienda(sps, empleados, jefes=()):
+	"""Asesores de la tienda de Plus con esos Sales Person activos y empleados activos."""
+	with (
+		patch.object(contexto, "_sales_persons_de_tiendas", return_value=[]),
+		patch.object(contexto, "_empleados_activos_de", return_value=empleados),
+		patch.object(contexto, "_sales_persons_activos", return_value=sps),
+		patch("frappe.get_all", return_value=list(jefes)),
+	):
+		return contexto.asesores_de_tienda(TABLERO, TABLERO.establecimientos[0])
+
+
 class TestAlcance(FrappeTestCase):
 	def test_asesor_solo_se_ve_a_si_mismo(self):
 		with patch.object(contexto, "obtener", return_value=_ctx()):
@@ -92,7 +103,7 @@ class TestAlcance(FrappeTestCase):
 		empleados = [frappe._dict(name="EMP-A", employee_name="Asesora", status="Active")] if empleados is None else empleados
 		with (
 			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
-			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
+			patch.object(contexto, "_sales_persons_activos", return_value=sps),
 			patch.object(contexto, "es_jefe", return_value=False),
 			patch("frappe.get_cached_value", return_value="GTQ"),
 		):
@@ -121,24 +132,103 @@ class TestAlcance(FrappeTestCase):
 		self.assertIn("EMP-A", ctx.mensaje)
 
 	def test_jefes_no_aparecen_como_asesores(self):
-		def get_all(doctype, **kwargs):
-			return {
-				"Sales Person": [
-					frappe._dict(name=SP_PROYECTOS, employee="EMP-A"),
-					frappe._dict(name=SP_RETAIL, employee="EMP-A"),
-					frappe._dict(name="Gerente Retail Jefa - UM", employee="EMP-J"),
-				],
-				"Employee": [
-					frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test"),
-					frappe._dict(name="EMP-J", employee_name="Jefa", user_id="jefa@prueba.test"),
-				],
-				"Has Role": ["jefa@prueba.test"],
-			}[doctype]
-
-		with patch("frappe.get_all", side_effect=get_all):
-			asesores = contexto.asesores_de_tienda(TABLERO, TABLERO.establecimientos[0])
+		plus = TABLERO.establecimientos[0]
+		asesores = _tienda(
+			[
+				frappe._dict(name=SP_PROYECTOS, empleado="EMP-A", establecimiento=plus),
+				frappe._dict(name=SP_RETAIL, empleado="EMP-A", establecimiento=plus),
+				frappe._dict(name="Gerente Retail Jefa - UM", empleado="EMP-J", establecimiento=plus),
+			],
+			[
+				frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test"),
+				frappe._dict(name="EMP-J", employee_name="Jefa", user_id="jefa@prueba.test"),
+			],
+			jefes=["jefa@prueba.test"],
+		)
 		self.assertEqual([a.nombre for a in asesores], ["Asesora"])
 		self.assertEqual(asesores[0].sales_persons, {SP_PROYECTOS: PROYECTOS, SP_RETAIL: RETAIL})
+
+
+SP_NUEVO = "Asesor Contract Prueba - UM"
+
+
+class TestSalesPersonActivosDeEmpleadosActivos(FrappeTestCase):
+	"""Todos los Sales Person activos del asesor cuentan, también los que se creen después."""
+
+	def _activos(self, sps, empleados):
+		with patch("frappe.get_all", return_value=sps) as get_all:
+			return contexto._sales_persons_activos(empleados), get_all
+
+	def test_toma_todos_los_sales_person_del_empleado_no_solo_dos(self):
+		plus = TABLERO.establecimientos[0]
+		empleados = [frappe._dict(name="EMP-A", status="Active", user_id="asesora@prueba.test")]
+		sps = [
+			frappe._dict(name=SP_PROYECTOS, employee="EMP-A", user=None, establecimiento=plus),
+			frappe._dict(name=SP_RETAIL, employee="EMP-A", user=None, establecimiento=plus),
+			frappe._dict(name=SP_NUEVO, employee="EMP-A", user=None, establecimiento=plus),
+		]
+		activos, get_all = self._activos(sps, empleados)
+		self.assertEqual([s.name for s in activos], [SP_PROYECTOS, SP_RETAIL, SP_NUEVO])
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"enabled": 1, "is_group": 0})
+
+	def test_por_usuario_solo_si_no_apunta_a_otro_empleado(self):
+		empleados = [frappe._dict(name="EMP-A", status="Active", user_id="asesora@prueba.test")]
+		sps = [
+			frappe._dict(name="SP sin empleado", employee=None, user="asesora@prueba.test"),
+			frappe._dict(name="SP de empleado inactivo", employee="EMP-VIEJO", user="asesora@prueba.test"),
+		]
+		activos, _ = self._activos(sps, empleados)
+		self.assertEqual([(s.name, s.empleado) for s in activos], [("SP sin empleado", "EMP-A")])
+
+	def test_empleado_inactivo_no_trae_sales_person(self):
+		activos, get_all = self._activos([], [frappe._dict(name="EMP-A", status="Left", user_id="a@prueba.test")])
+		self.assertEqual(activos, [])
+		get_all.assert_not_called()
+
+	def test_asesor_con_empleado_inactivo_ve_mensaje(self):
+		with (
+			patch.object(
+				contexto,
+				"_empleados_del_usuario",
+				return_value=[frappe._dict(name="EMP-A", employee_name="Asesora", status="Left", user_id="a@prueba.test")],
+			),
+			patch.object(contexto, "_sales_persons_activos", return_value=[]),
+			patch.object(contexto, "es_jefe", return_value=False),
+		):
+			ctx = contexto.obtener(TABLERO, usuario="a@prueba.test")
+		self.assertIn("EMP-A: Left", ctx.mensaje)
+		self.assertEqual(ctx.sales_persons, {})
+
+	def test_sales_person_nuevo_en_plus_suma_meta_y_ventas(self):
+		plus = TABLERO.establecimientos[0]
+		sps = [
+			frappe._dict(name=SP_PROYECTOS, company="Umob", establecimiento=plus),
+			frappe._dict(name=SP_RETAIL, company="Umob", establecimiento=plus),
+			frappe._dict(name=SP_NUEVO, company="Umob", establecimiento=plus),
+		]
+		with (
+			patch.object(
+				contexto,
+				"_empleados_del_usuario",
+				return_value=[frappe._dict(name="EMP-A", employee_name="Asesora", status="Active", user_id="a@prueba.test")],
+			),
+			patch.object(contexto, "_sales_persons_activos", return_value=sps),
+			patch.object(contexto, "es_jefe", return_value=False),
+			patch("frappe.get_cached_value", return_value="GTQ"),
+		):
+			ctx = contexto.obtener(TABLERO, usuario="a@prueba.test")
+		self.assertEqual(set(ctx.sales_persons), {SP_PROYECTOS, SP_RETAIL, SP_NUEVO})
+
+	def test_tienda_trae_el_sales_person_nuevo_del_asesor(self):
+		plus = TABLERO.establecimientos[0]
+		asesores = _tienda(
+			[
+				frappe._dict(name=SP_PROYECTOS, empleado="EMP-A", establecimiento=plus),
+				frappe._dict(name=SP_NUEVO, empleado="EMP-A", establecimiento=plus),
+			],
+			[frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test")],
+		)
+		self.assertEqual(set(asesores[0].sales_persons), {SP_PROYECTOS, SP_NUEVO})
 
 
 class TestMetaDeLosDosSalesPerson(FrappeTestCase):
@@ -206,7 +296,7 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 		]
 		with (
 			patch.object(contexto, "_empleados_del_usuario", return_value=[frappe._dict(name="EMP-A", employee_name="Asesora", status="Active")]),
-			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
+			patch.object(contexto, "_sales_persons_activos", return_value=sps),
 			patch.object(contexto, "es_jefe", return_value=False),
 			patch("frappe.get_cached_value", return_value="GTQ"),
 		):
@@ -249,21 +339,13 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 
 	def test_la_tienda_trae_los_sales_person_de_otras_empresas_de_cada_asesor(self):
 		plus = TABLERO.establecimientos[0]
-
-		def get_all(doctype, **kwargs):
-			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
-				return [
-					frappe._dict(name=SP_PROYECTOS, employee="EMP-A", establecimiento=plus),
-					frappe._dict(name=SP_OTRA_EMPRESA, employee="EMP-A", establecimiento=None),
-				]
-			return {
-				"Sales Person": [frappe._dict(name=SP_PROYECTOS, employee="EMP-A")],
-				"Employee": [frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test")],
-				"Has Role": [],
-			}[doctype]
-
-		with patch("frappe.get_all", side_effect=get_all):
-			asesores = contexto.asesores_de_tienda(TABLERO, plus)
+		asesores = _tienda(
+			[
+				frappe._dict(name=SP_PROYECTOS, empleado="EMP-A", establecimiento=plus),
+				frappe._dict(name=SP_OTRA_EMPRESA, empleado="EMP-A", establecimiento=None),
+			],
+			[frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test")],
+		)
 		self.assertEqual(asesores[0].sales_persons, {SP_PROYECTOS: PROYECTOS})
 		self.assertEqual(asesores[0].otros_sales_persons, {SP_OTRA_EMPRESA: PROYECTOS})
 
