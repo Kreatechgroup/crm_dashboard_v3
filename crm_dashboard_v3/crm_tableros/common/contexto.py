@@ -4,6 +4,8 @@
   (en Plus, el de Proyectos y el de Retail).
 - Solo cuentan personas con empleado activo (Employee.status = Active): asesores, usuarios
   de sus Sales Person y quien abre el tablero como asesor.
+- Si el tablero define ``puestos_asesor``, además el puesto del empleado debe ser de
+  asesor (CRM Retail: «Asesor …» o «Jefe de Showroom …»).
 - Un jefe (rol configurado en el tablero) ve la tienda completa y puede elegir
   a cada asesor. Un jefe global (``ConfigTablero.jefes_globales``) ve todas las
   tiendas del tablero; un jefe de tienda, solo aquellas donde tiene Sales Person.
@@ -129,7 +131,7 @@ def _empleados_del_usuario(usuario: str) -> list:
 	return frappe.get_all(
 		"Employee",
 		filters={"user_id": usuario},
-		fields=["name", "employee_name", "status"],
+		fields=["name", "employee_name", "status", "designation"],
 		order_by="status asc, modified desc",
 	)
 
@@ -230,6 +232,11 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 				else _mensaje_sin_sales_person(t, [], [])
 			)
 			return ctx
+		if not any(t.es_puesto_de_asesor(e.designation) for e in empleados):
+			ctx.mensaje = _("{0} es para asesores de venta. Tu puesto ({1}) no es de asesor.").format(
+				t.titulo, ", ".join(e.designation or _("sin puesto") for e in empleados)
+			)
+			return ctx
 		todos = sps
 		sps = _del_tablero(t, todos)
 		if not sps:
@@ -297,13 +304,15 @@ def establecimientos_con_asesores(t: ConfigTablero) -> list[str]:
 		},
 		fields=["establecimiento", "employee"],
 	)
-	activos = set(
-		frappe.get_all(
+	activos = {
+		e.name
+		for e in frappe.get_all(
 			"Employee",
 			filters={"name": ["in", list({s.employee for s in sps}) or [""]], "status": ACTIVO},
-			pluck="name",
+			fields=["name", "designation"],
 		)
-	)
+		if t.es_puesto_de_asesor(e.designation)
+	}
 	return sorted({s.establecimiento for s in sps if s.employee in activos})
 
 
@@ -321,11 +330,17 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	)
 	if not sps:
 		return []
-	empleados = frappe.get_all(
-		"Employee",
-		filters={"name": ["in", list({s.employee for s in sps})], "status": "Active", "user_id": ["is", "set"]},
-		fields=["name", "employee_name", "user_id"],
-	)
+	empleados = [
+		e
+		for e in frappe.get_all(
+			"Employee",
+			filters={"name": ["in", list({s.employee for s in sps})], "status": ACTIVO, "user_id": ["is", "set"]},
+			fields=["name", "employee_name", "user_id", "designation"],
+		)
+		if t.es_puesto_de_asesor(e.designation)
+	]
+	if not empleados:
+		return []
 	roles = frappe.get_all(
 		"Has Role",
 		filters={

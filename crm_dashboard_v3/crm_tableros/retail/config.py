@@ -127,6 +127,9 @@ TABLERO = ConfigTablero(
 		(ABITO_PA, "Abito Panamá · Dream Plaza", "Panamá"),
 	),
 	pedir_establecimiento=True,
+	# Asesores de venta («Asesor de Ventas Retail», «Asesor Retail Panamá») y jefes de
+	# showroom. Otros puestos con Sales Person o rol de asesor (p. ej. logística) no cuentan.
+	puestos_asesor=("Asesor", "Jefe de Showroom"),
 	etapas=ETAPAS,
 	tipo_meta="Monto de VENTA (Sales Invoice)",
 	texto_sales_person_por_modelo=(),

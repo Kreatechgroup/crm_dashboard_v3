@@ -97,7 +97,7 @@ class TestConfiguracionRetail(FrappeTestCase):
 class TestAlcanceRetail(FrappeTestCase):
 	def test_asesor_ve_su_mes_en_curso_con_su_nombre(self):
 		"""Criterio 1: sin configurar nada, el mes en curso y su nombre (no correo ni puesto)."""
-		empleados = [frappe._dict(name="EMP-A", employee_name="Marielos Moreira", status="Active")]
+		empleados = [frappe._dict(name="EMP-A", employee_name="Marielos Moreira", status="Active", designation="Asesor de Ventas Retail")]
 		sps = [frappe._dict(name=SP_ASESORA, company="Umob S.A.", establecimiento=ABITO_GT)]
 		with (
 			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
@@ -115,7 +115,7 @@ class TestAlcanceRetail(FrappeTestCase):
 		self.assertEqual(a.base["mes"], getdate(nowdate()).strftime("%Y-%m"))
 
 	def _jefe(self, roles, sps):
-		empleados = [frappe._dict(name="EMP-J", employee_name="Jefa", status="Active")]
+		empleados = [frappe._dict(name="EMP-J", employee_name="Jefa", status="Active", designation="Jefe de Showroom Comercial")]
 		with (
 			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
 			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
@@ -157,9 +157,9 @@ class TestAlcanceRetail(FrappeTestCase):
 					frappe._dict(name="Gerente de Negocios Retail PA Prueba", employee="EMP-G"),
 				],
 				"Employee": [
-					frappe._dict(name="EMP-T", employee_name="Tania", user_id="tania@prueba.test"),
-					frappe._dict(name="EMP-J", employee_name="Andrea", user_id="andrea@prueba.test"),
-					frappe._dict(name="EMP-G", employee_name="Antonio", user_id="antonio@prueba.test"),
+					frappe._dict(name="EMP-T", employee_name="Tania", user_id="tania@prueba.test", designation="Asesor de Ventas Retail"),
+					frappe._dict(name="EMP-J", employee_name="Andrea", user_id="andrea@prueba.test", designation="Jefe de Showroom Comercial"),
+					frappe._dict(name="EMP-G", employee_name="Antonio", user_id="antonio@prueba.test", designation="Gerente de Negocios Retail"),
 				],
 				"Has Role": [
 					frappe._dict(parent="andrea@prueba.test", role="Jefe de Abito"),
@@ -191,8 +191,8 @@ class TestAlcanceRetail(FrappeTestCase):
 					frappe._dict(name="Asesor Retail Jorge - UM", employee="EMP-J", user="flopez@prueba.test"),
 				],
 				"Employee": [
-					frappe._dict(name="EMP-H", employee_name="Helen", user_id="helen@prueba.test"),
-					frappe._dict(name="EMP-J", employee_name="Jorge", user_id="jorge@prueba.test"),
+					frappe._dict(name="EMP-H", employee_name="Helen", user_id="helen@prueba.test", designation="Asesor de Ventas Retail"),
+					frappe._dict(name="EMP-J", employee_name="Jorge", user_id="jorge@prueba.test", designation="Asesor de Ventas Retail"),
 				],
 				"Has Role": [],
 			}[doctype]
@@ -215,7 +215,7 @@ class TestAlcanceRetail(FrappeTestCase):
 		self.assertEqual(jorge.usuarios, ["jorge@prueba.test"])
 
 	def test_sin_empleado_activo_no_entra_como_asesor(self):
-		empleados = [frappe._dict(name="EMP-X", employee_name="Ex asesor", status="Left")]
+		empleados = [frappe._dict(name="EMP-X", employee_name="Ex asesor", status="Left", designation="Asesor de Ventas Retail")]
 		with (
 			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
 			patch.object(contexto, "_sales_persons_del_usuario") as sps,
@@ -232,7 +232,8 @@ class TestAlcanceRetail(FrappeTestCase):
 					frappe._dict(establecimiento=ABITO_GT, employee="EMP-A"),
 					frappe._dict(establecimiento=ABITO_PA, employee="EMP-L"),
 				]
-			return ["EMP-A"]
+			# El filtro status = Active lo aplica la consulta: solo vuelve EMP-A.
+			return [frappe._dict(name="EMP-A", designation="Asesor de Ventas Retail")]
 
 		with patch("frappe.get_all", side_effect=get_all):
 			self.assertEqual(contexto.establecimientos_con_asesores(TABLERO), [ABITO_GT])
@@ -249,8 +250,8 @@ class TestAlcanceRetail(FrappeTestCase):
 					frappe._dict(name="Asesor Retail Andrea - UM", employee="EMP-J"),
 				],
 				"Employee": [
-					frappe._dict(name="EMP-M", employee_name="Marielos", user_id="marielos@prueba.test"),
-					frappe._dict(name="EMP-J", employee_name="Andrea", user_id="andrea@prueba.test"),
+					frappe._dict(name="EMP-M", employee_name="Marielos", user_id="marielos@prueba.test", designation="Asesor de Ventas Retail"),
+					frappe._dict(name="EMP-J", employee_name="Andrea", user_id="andrea@prueba.test", designation="Jefe de Showroom Comercial"),
 				],
 				"Has Role": [frappe._dict(parent="andrea@prueba.test", role="Jefe de Abito")],
 			}[doctype]
@@ -258,6 +259,41 @@ class TestAlcanceRetail(FrappeTestCase):
 		with patch("frappe.get_all", side_effect=get_all):
 			asesores = contexto.asesores_de_tienda(TABLERO, ABITO_GT)
 		self.assertEqual([a.nombre for a in asesores], ["Marielos"])
+
+	def test_solo_puestos_de_asesor_cuentan_en_la_tienda(self):
+		"""Un empleado de otra área con Sales Person «Asesor Retail …» no es asesor del tablero."""
+
+		def get_all(doctype, **kwargs):
+			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
+				return []
+			return {
+				"Sales Person": [
+					frappe._dict(name="Asesor Retail Marielos - UM", employee="EMP-M"),
+					frappe._dict(name="Asesor Retail Logistica - UM", employee="EMP-L"),
+				],
+				"Employee": [
+					frappe._dict(name="EMP-M", employee_name="Marielos", user_id="marielos@prueba.test", designation="Asesor de Ventas Retail"),
+					frappe._dict(name="EMP-L", employee_name="Coordinadora", user_id="logistica@prueba.test", designation="Coordinadora de Importaciones y Producto"),
+				],
+				"Has Role": [],
+			}[doctype]
+
+		with patch("frappe.get_all", side_effect=get_all):
+			asesores = contexto.asesores_de_tienda(TABLERO, ABITO_GT)
+		self.assertEqual([a.nombre for a in asesores], ["Marielos"])
+
+	def test_puesto_que_no_es_de_asesor_no_entra(self):
+		empleados = [frappe._dict(name="EMP-L", employee_name="Coordinadora", status="Active", designation="Coordinadora de Importaciones y Producto")]
+		with (
+			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
+			patch.object(contexto, "_sales_persons_del_usuario", return_value=[]),
+			patch.object(contexto, "es_jefe", return_value=False),
+		):
+			ctx = contexto.obtener(TABLERO, usuario="logistica@prueba.test")
+		self.assertIn("no es de asesor", ctx.mensaje)
+		self.assertTrue(TABLERO.es_puesto_de_asesor("Asesor Retail Panamá"))
+		self.assertTrue(TABLERO.es_puesto_de_asesor("jefe de showroom comercial"))
+		self.assertFalse(TABLERO.es_puesto_de_asesor(None))
 
 	def test_los_motivos_no_dependen_del_permiso_de_lectura_del_catalogo(self):
 		"""Los asesores de Abito no pueden leer «Quotation Lost Reason»: el tablero igual debe abrir."""

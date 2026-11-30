@@ -52,6 +52,9 @@ class ConfigTablero:
 	nombres_establecimiento: tuple[tuple[str, str, str], ...] = ()
 	# El jefe global elige el establecimiento antes de ver datos (no se toma uno por defecto).
 	pedir_establecimiento: bool = False
+	# Solo cuentan como asesores los empleados cuyo puesto (Employee.designation) empieza
+	# con alguno de estos textos. Vacío = cualquier puesto. Los jefes globales no se filtran.
+	puestos_asesor: tuple[str, ...] = ()
 
 	def incluye(self, sales_model: str | None, establecimiento: str | None) -> bool:
 		return sales_model in self.sales_models and establecimiento in self.establecimientos
@@ -65,6 +68,12 @@ class ConfigTablero:
 
 	def pais_de_establecimiento(self, establecimiento: str | None) -> str:
 		return next((p for e, _n, p in self.nombres_establecimiento if e == establecimiento), "")
+
+	def es_puesto_de_asesor(self, puesto: str | None) -> bool:
+		if not self.puestos_asesor:
+			return True
+		puesto = (puesto or "").strip().casefold()
+		return any(puesto.startswith(p.casefold()) for p in self.puestos_asesor)
 
 	def modelo_de_sales_person(self, nombre: str) -> str:
 		for modelo, texto in self.texto_sales_person_por_modelo:
