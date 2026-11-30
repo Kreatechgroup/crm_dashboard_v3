@@ -1,4 +1,6 @@
-"""Vista Consolidado por asesor: Proyectos, Retail y Total de cada asesor de Plus.
+"""Vista Consolidado por asesor: una columna por modelo de venta del tablero y el Total.
+
+En CRM Proyectos: Proyectos, Retail y Total de cada asesor de Plus; en CRM Retail: Retail.
 
 Por asesor: meta, facturado, órdenes de venta, cotizado, cotizaciones vigentes y
 oportunidades; las barras de facturado de los últimos meses; la comisión factura
@@ -26,12 +28,27 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 
 	tarjetas = []
 	if vista_tienda:
-		tarjetas.append(_tarjeta(_("Toda la tienda"), None, list(datos.values()), modelos, meses, ctx, detalle=True))
+		tienda = _tarjeta(_("Toda la tienda"), None, list(datos.values()), modelos, meses, ctx, detalle=True)
+		meta_tienda = metas.meta_de_tienda(t, ctx.establecimiento, ctx.desde, ctx.hasta, ctx.company)
+		if meta_tienda is not None:
+			# La tienda tiene su propia meta (la del jefe de showroom), no la suma de los asesores.
+			_poner_meta(tienda, modelos, meta_tienda, ctx)
+		tarjetas.append(tienda)
 	for a in asesores:
 		tarjetas.append(
 			_tarjeta(a.nombre, a.empleado, [datos[a.usuario]], modelos, meses, ctx, detalle=not vista_tienda)
 		)
 	return {"modelos": modelos, "total": TOTAL, "tarjetas": tarjetas, "vista_tienda": vista_tienda}
+
+
+def _poner_meta(tarjeta: dict, modelos: list, meta: dict[str, float], ctx) -> None:
+	for modelo in modelos + [TOTAL]:
+		col = tarjeta["columnas"][modelo]
+		m = sum(meta.values()) if modelo == TOTAL else meta.get(modelo, 0)
+		col["meta"] = m
+		col["porcentaje"] = round(col["facturado"] / m * 100) if m else 0
+		col["estado"] = ritmo(col["facturado"], m, ctx.fraccion_del_mes)
+	tarjeta["estado"] = tarjeta["columnas"][TOTAL]["estado"]
 
 
 def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
@@ -49,7 +66,7 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 	for fila in (*filas_hist, *ordenes):
 		fila.asesor_nombre = a.nombre
 	return {
-		"meta": metas.meta_por_modelo(a.sales_persons, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company),
+		"meta": metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company),
 		"facturas": [f for f in filas_hist if ctx.desde <= f.fecha <= ctx.hasta],
 		"facturado_por_mes": ventas.por_mes(filas_hist),
 		"ordenes": ordenes,

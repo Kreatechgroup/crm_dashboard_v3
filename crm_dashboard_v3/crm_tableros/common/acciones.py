@@ -11,6 +11,7 @@ from frappe.utils import add_days, date_diff, getdate, nowdate
 from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_ETAPA,
 	CAMPO_FECHA_PROXIMO_PASO,
+	CAMPO_ORDEN_DE_VENTA,
 	CAMPO_PRESUPUESTO,
 	CAMPO_PROXIMO_PASO,
 	ConfigModelo,
@@ -24,7 +25,7 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	tasa_de,
 	texto_paso_de_actividad,
 )
-from crm_dashboard_v3.crm_tableros.common import flujo
+from crm_dashboard_v3.crm_tableros.common import consultas, flujo, venta_pos
 from crm_dashboard_v3.crm_tableros.common.eventos import FLAG_TABLERO
 from crm_dashboard_v3.crm_tableros.common.tableros import ConfigTablero, tablero_de_oportunidad
 
@@ -141,12 +142,19 @@ def perder_oportunidad(doc, cfg: ConfigModelo, motivo: str, detalle: str | None 
 	return cambiar_etapa(doc, cfg.por_status("Lost"), cfg)
 
 
-def _cotizacion_del_tablero(nombre: str, t: ConfigTablero):
+def _cotizacion_del_tablero(nombre: str, t: ConfigTablero, sin_oportunidad: bool = False):
+	"""Cotización enviada del tablero.
+
+	``sin_oportunidad``: también acepta una cotización sin oportunidad (en Retail hay
+	cotizaciones sueltas); entonces pertenece al tablero por su modelo de venta.
+	"""
 	cotizacion = frappe.get_doc("Quotation", nombre)
 	cotizacion.check_permission("read")
 	if cotizacion.docstatus != 1:
 		frappe.throw(_("La cotización {0} no está enviada.").format(nombre))
 	if not cotizacion.get("opportunity"):
+		if sin_oportunidad and cotizacion.get("sales_model") in t.sales_models:
+			return cotizacion
 		frappe.throw(_("La cotización {0} no está ligada a una oportunidad.").format(nombre))
 	op = frappe.db.get_value(
 		"Opportunity", cotizacion.opportunity, ["sales_model", "establecimiento_lista"], as_dict=True
@@ -156,9 +164,11 @@ def _cotizacion_del_tablero(nombre: str, t: ConfigTablero):
 	return cotizacion
 
 
-def renovar_cotizacion(nombre: str, t: ConfigTablero, valid_till: str | None = None) -> str:
+def renovar_cotizacion(
+	nombre: str, t: ConfigTablero, valid_till: str | None = None, sin_oportunidad: bool = False
+) -> str:
 	"""Copia enviada de la cotización con nueva vigencia (por defecto, la misma duración que tenía)."""
-	original = _cotizacion_del_tablero(nombre, t)
+	original = _cotizacion_del_tablero(nombre, t, sin_oportunidad)
 	frappe.has_permission("Quotation", "create", throw=True)
 	hoy = getdate(nowdate())
 	if not valid_till:
@@ -179,7 +189,9 @@ def renovar_cotizacion(nombre: str, t: ConfigTablero, valid_till: str | None = N
 	return copia.name
 
 
-def perder_cotizacion(nombre: str, t: ConfigTablero, motivo: str, detalle: str | None = None) -> str:
+def perder_cotizacion(
+	nombre: str, t: ConfigTablero, motivo: str, detalle: str | None = None, sin_oportunidad: bool = False
+) -> str:
 	"""Perder una cotización vencida = mismo flujo que «Dar por perdida» (especificación Retail).
 
 	La cotización queda Lost con su motivo y la oportunidad en la etapa Perdida, aunque
@@ -194,8 +206,12 @@ def perder_cotizacion(nombre: str, t: ConfigTablero, motivo: str, detalle: str |
 			_("El motivo «{0}» debe existir como motivo de cotización y de oportunidad.").format(motivo),
 			title=_("Motivo de pérdida"),
 		)
-	cotizacion = _cotizacion_del_tablero(nombre, t)
+	cotizacion = _cotizacion_del_tablero(nombre, t, sin_oportunidad)
 	cotizacion.check_permission("write")
+	if not cotizacion.get("opportunity"):
+		# Cotización suelta (sin oportunidad): solo la cotización queda perdida.
+		cotizacion.declare_enquiry_lost([{"lost_reason": motivo}], [], detalle)
+		return cotizacion.name
 
 	perdida = cfg.por_status("Lost")
 	oportunidad = oportunidad_del_tablero(cotizacion.opportunity, t, "write")
@@ -211,3 +227,23 @@ def perder_cotizacion(nombre: str, t: ConfigTablero, motivo: str, detalle: str |
 	if oportunidad.get(CAMPO_ETAPA) != perdida.valor:
 		perder_oportunidad(oportunidad, cfg, motivo, detalle)
 	return cotizacion.name
+
+
+def ganar_con_orden_existente(doc, sales_order: str, t: ConfigTablero) -> dict:
+	"""Cierra la oportunidad como ganada con una orden de venta enviada del mismo cliente.
+
+	La orden no puede estar ligada a otra oportunidad (por su cotización o vinculada a mano).
+	"""
+	orden = frappe.get_doc("Sales Order", sales_order)
+	orden.check_permission("read")
+	if orden.docstatus != 1:
+		frappe.throw(_("La orden de venta {0} no está enviada.").format(sales_order))
+	if orden.customer != venta_pos.cliente_de(doc):
+		frappe.throw(_("La orden de venta {0} es de otro cliente.").format(sales_order))
+	ligada = consultas.oportunidades_de_ordenes([sales_order]).get(sales_order)
+	if ligada and ligada != doc.name:
+		frappe.throw(_("La orden de venta {0} ya está ligada a {1}.").format(sales_order, ligada))
+	doc.set(CAMPO_ORDEN_DE_VENTA, sales_order)
+	ganada = t.etapas.por_status("Converted")
+	cambiar_etapa(doc, ganada, t.etapas)
+	return {"name": doc.name, "status": doc.status, "etapa": ganada.titulo}

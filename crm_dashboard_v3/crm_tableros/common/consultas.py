@@ -11,6 +11,7 @@ from frappe.utils import flt, getdate
 from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_ETAPA,
 	CAMPO_FACTURA_POS,
+	CAMPO_ORDEN_DE_VENTA,
 	CAMPO_FECHA_PROXIMO_PASO,
 	CAMPO_FECHA_RETOMAR,
 	CAMPO_PROXIMO_PASO,
@@ -366,3 +367,35 @@ def oportunidades_de_facturas_pos(facturas: list[str]) -> dict[str, str]:
 			as_list=True,
 		)
 	)
+
+
+def oportunidades_de_ordenes(ordenes: list[str]) -> dict[str, str]:
+	"""Orden de venta -> oportunidad a la que ya pertenece (por su cotización o vinculada a mano).
+
+	get_all: solo se leen nombres de documentos ligados a órdenes que el usuario ya pudo listar.
+	"""
+	ligadas = dict(
+		frappe.get_all(
+			"Opportunity",
+			filters={CAMPO_ORDEN_DE_VENTA: ["in", ordenes]},
+			fields=[CAMPO_ORDEN_DE_VENTA, "name"],
+			as_list=True,
+		)
+	)
+	items = frappe.get_all(
+		"Sales Order Item",
+		filters={"parent": ["in", ordenes], "prevdoc_docname": ["is", "set"]},
+		fields=["parent", "prevdoc_docname"],
+	)
+	oportunidad_de = dict(
+		frappe.get_all(
+			"Quotation",
+			filters={"name": ["in", list({i.prevdoc_docname for i in items}) or [""]], "opportunity": ["is", "set"]},
+			fields=["name", "opportunity"],
+			as_list=True,
+		)
+	)
+	for i in items:
+		if oportunidad_de.get(i.prevdoc_docname):
+			ligadas.setdefault(i.parent, oportunidad_de[i.prevdoc_docname])
+	return ligadas

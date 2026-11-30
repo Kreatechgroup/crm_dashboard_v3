@@ -132,7 +132,7 @@ class TestAlcance(FrappeTestCase):
 					frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test"),
 					frappe._dict(name="EMP-J", employee_name="Jefa", user_id="jefa@prueba.test"),
 				],
-				"Has Role": ["jefa@prueba.test"],
+				"Has Role": [frappe._dict(parent="jefa@prueba.test", role="Jefe de Plus")],
 			}[doctype]
 
 		with patch("frappe.get_all", side_effect=get_all):
@@ -323,7 +323,7 @@ class TestEscalarCompletaLaMeta(FrappeTestCase):
 
 class TestConsolidadoPorModelo(FrappeTestCase):
 	def test_el_estado_de_cada_modelo_usa_su_propia_meta(self):
-		from crm_dashboard_v3.crm_tableros.proyectos import consolidado
+		from crm_dashboard_v3.crm_tableros.common import consolidado
 
 		def factura(modelo, monto):
 			return frappe._dict(

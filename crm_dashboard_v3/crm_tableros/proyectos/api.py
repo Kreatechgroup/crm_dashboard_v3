@@ -20,7 +20,8 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_PROXIMO_PASO,
 )
 from crm_dashboard_v3.crm_tableros.common.formato import nombres_de_usuarios
-from crm_dashboard_v3.crm_tableros.proyectos import consolidado, embudo, historico
+from crm_dashboard_v3.crm_tableros.common import consolidado, historico
+from crm_dashboard_v3.crm_tableros.proyectos import embudo
 from crm_dashboard_v3.crm_tableros.proyectos.config import TABLERO
 
 HISTORIAL_POR_PAGINA = 50
@@ -44,7 +45,7 @@ CAMPOS_EDITABLES = (
 @frappe.whitelist()
 def get_tablero(mes: str | None = None, asesor: str | None = None, establecimiento: str | None = None):
 	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
-	if a.mensaje:
+	if a.sin_datos:
 		return a.base
 	return {**a.base, **embudo.construir(a.tablero, a.ctx, a.seleccion, con_resumen=a.vista_tienda)}
 
@@ -52,7 +53,7 @@ def get_tablero(mes: str | None = None, asesor: str | None = None, establecimien
 @frappe.whitelist()
 def get_consolidado(mes: str | None = None, asesor: str | None = None, establecimiento: str | None = None):
 	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
-	if a.mensaje:
+	if a.sin_datos:
 		return a.base
 	return {**a.base, **consolidado.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda)}
 
@@ -60,7 +61,7 @@ def get_consolidado(mes: str | None = None, asesor: str | None = None, estableci
 @frappe.whitelist()
 def get_historico(mes: str | None = None, asesor: str | None = None, establecimiento: str | None = None):
 	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
-	if a.mensaje:
+	if a.sin_datos:
 		return a.base
 	return {**a.base, **historico.construir(a.tablero, a.ctx, a.seleccion)}
 
@@ -237,7 +238,7 @@ def _ordenes_del_cliente(doc) -> list[dict]:
 	if not ordenes:
 		return []
 	nombres = [o.name for o in ordenes]
-	ligadas = _oportunidades_de_ordenes(nombres)
+	ligadas = consultas.oportunidades_de_ordenes(nombres)
 	return [
 		{
 			"name": o.name,
@@ -271,38 +272,6 @@ def _facturas_pos_para_vincular(doc) -> list[dict]:
 		}
 		for f in facturas
 	]
-
-
-def _oportunidades_de_ordenes(ordenes: list[str]) -> dict[str, str]:
-	"""Orden de venta -> oportunidad a la que ya pertenece (por su cotización o vinculada a mano).
-
-	get_all: solo se leen nombres de documentos ligados a órdenes que el usuario ya pudo listar.
-	"""
-	ligadas = dict(
-		frappe.get_all(
-			"Opportunity",
-			filters={CAMPO_ORDEN_DE_VENTA: ["in", ordenes]},
-			fields=[CAMPO_ORDEN_DE_VENTA, "name"],
-			as_list=True,
-		)
-	)
-	items = frappe.get_all(
-		"Sales Order Item",
-		filters={"parent": ["in", ordenes], "prevdoc_docname": ["is", "set"]},
-		fields=["parent", "prevdoc_docname"],
-	)
-	oportunidad_de = dict(
-		frappe.get_all(
-			"Quotation",
-			filters={"name": ["in", list({i.prevdoc_docname for i in items}) or [""]], "opportunity": ["is", "set"]},
-			fields=["name", "opportunity"],
-			as_list=True,
-		)
-	)
-	for i in items:
-		if oportunidad_de.get(i.prevdoc_docname):
-			ligadas.setdefault(i.parent, oportunidad_de[i.prevdoc_docname])
-	return ligadas
 
 
 def _opciones_select(meta, fieldname: str) -> list[str]:
@@ -426,19 +395,7 @@ def orden_de_venta_para_oportunidad(source_name: str):
 def vincular_orden_de_venta(nombre: str, sales_order: str):
 	"""Cierra como ganada con una orden de venta existente del mismo cliente que no esté ligada a otra oportunidad."""
 	doc = acciones.oportunidad_del_tablero(nombre, TABLERO, "write")
-	orden = frappe.get_doc("Sales Order", sales_order)
-	orden.check_permission("read")
-	if orden.docstatus != 1:
-		frappe.throw(_("La orden de venta {0} no está enviada.").format(sales_order))
-	if orden.customer != venta_pos.cliente_de(doc):
-		frappe.throw(_("La orden de venta {0} es de otro cliente.").format(sales_order))
-	ligada = _oportunidades_de_ordenes([sales_order]).get(sales_order)
-	if ligada and ligada != doc.name:
-		frappe.throw(_("La orden de venta {0} ya está ligada a {1}.").format(sales_order, ligada))
-	doc.set(CAMPO_ORDEN_DE_VENTA, sales_order)
-	ganada = TABLERO.etapas.por_status("Converted")
-	acciones.cambiar_etapa(doc, ganada, TABLERO.etapas)
-	return {"name": doc.name, "status": doc.status, "etapa": ganada.titulo}
+	return acciones.ganar_con_orden_existente(doc, sales_order, TABLERO)
 
 
 @frappe.whitelist(methods=["POST"])

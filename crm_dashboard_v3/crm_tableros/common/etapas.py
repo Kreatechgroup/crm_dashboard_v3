@@ -288,6 +288,9 @@ REQUISITOS = {
 	"origen": (_("origen"), lambda d, r, c: bool(d.get("source"))),
 	"monto": (_("presupuesto declarado"), lambda d, r, c: monto_de(d, c) > 0),
 	"fecha_cierre": (_("fecha estimada de aprobación"), lambda d, r, c: bool(fecha_cierre_de(d, c))),
+	# Los mismos dos requisitos con los nombres que usa Retail (opportunity_amount y expected_closing).
+	"monto_estimado": (_("monto estimado mayor que cero"), lambda d, r, c: monto_de(d, c) > 0),
+	"fecha_cierre_esperada": (_("fecha esperada de cierre"), lambda d, r, c: bool(fecha_cierre_de(d, c))),
 	"proximo_paso": (
 		_("próximo paso con fecha"),
 		lambda d, r, c: _proximo_paso_con_fecha(d, r),

@@ -46,3 +46,26 @@ def meta_por_modelo(
 	for m in metas_vigentes(list(sales_persons), tipo_de_meta, desde, hasta, company):
 		totales[sales_persons[m.asesor]] += flt(m.valor_deseado)
 	return dict(totales)
+
+
+def meta_de_tienda(t, establecimiento: str | None, desde, hasta, company: str | None = None) -> dict[str, float] | None:
+	"""Meta propia de la tienda: la de sus Sales Person de jefe (``texto_sales_person_meta_tienda``).
+
+	None si el tablero no la usa (la meta de la tienda es la suma de las de sus asesores).
+	Todas sus metas son del modelo por defecto del tablero.
+	get_all: nombres de Sales Person del establecimiento que el jefe ya puede ver.
+	"""
+	if not t.texto_sales_person_meta_tienda or not establecimiento:
+		return None
+	sps = frappe.get_all(
+		"Sales Person",
+		filters={
+			"enabled": 1,
+			"is_group": 0,
+			"establecimiento": establecimiento,
+			"name": ["like", f"%{t.texto_sales_person_meta_tienda}%"],
+		},
+		pluck="name",
+	)
+	monto = meta_total(sps, t.tipo_meta, desde, hasta, company)["monto"]
+	return {t.modelo_por_defecto: monto}

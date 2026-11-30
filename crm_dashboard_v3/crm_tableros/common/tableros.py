@@ -2,8 +2,8 @@
 
 Un tablero define a quién atiende (establecimientos y modelos de venta), quién
 lo ve como jefe (roles) y qué etapas usa. CRM Proyectos atiende a los asesores
-de Plus con sus dos Sales Person (Proyectos y Retail); CRM Retail atenderá a
-los asesores de Abito cuando exista ``crm_tableros/retail/config.py``.
+de Plus con sus dos Sales Person (Proyectos y Retail); CRM Retail, a los
+asesores de Abito Guatemala y Abito Panamá (solo modelo Retail).
 """
 
 import importlib
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from crm_dashboard_v3.crm_tableros.common.etapas import ConfigModelo
 
 # Claves de los tableros con configuración propia (módulo crm_tableros.<clave>.config).
-TABLEROS = ("proyectos",)
+TABLEROS = ("proyectos", "retail")
 
 
 @dataclass(frozen=True)
@@ -38,9 +38,33 @@ class ConfigTablero:
 	titulo_asesor: str = "Mi tablero · {0}"
 	titulo_jefe_asesor: str = "{0}"
 	titulo_tienda: str = "Toda la tienda"
+	# Roles de jefe que ven todos los establecimientos del tablero y nunca cuentan como
+	# asesores. Vacío = todos los ``roles_jefe`` (CRM Proyectos). Los demás jefes (p. ej.
+	# jefe de showroom) ven solo los establecimientos donde tienen Sales Person.
+	roles_jefe_global: tuple[str, ...] = ()
+	# Un jefe de tienda con Sales Person en la tienda aparece también como asesor con
+	# «ventas propias» (sin meta individual: su meta es la de la tienda).
+	jefes_con_ventas_propias: bool = False
+	# Meta de la tienda: la de los Sales Person del establecimiento cuyo nombre contiene
+	# este texto (p. ej. «Jefe de Showroom»). Vacío = suma de las metas de los asesores.
+	texto_sales_person_meta_tienda: str = ""
+	# Nombre visible de cada establecimiento y país (establecimiento -> (nombre, país)).
+	nombres_establecimiento: tuple[tuple[str, str, str], ...] = ()
+	# El jefe global elige el establecimiento antes de ver datos (no se toma uno por defecto).
+	pedir_establecimiento: bool = False
 
 	def incluye(self, sales_model: str | None, establecimiento: str | None) -> bool:
 		return sales_model in self.sales_models and establecimiento in self.establecimientos
+
+	@property
+	def jefes_globales(self) -> tuple[str, ...]:
+		return self.roles_jefe_global or self.roles_jefe
+
+	def nombre_de_establecimiento(self, establecimiento: str | None) -> str:
+		return next((n for e, n, _p in self.nombres_establecimiento if e == establecimiento), establecimiento or "")
+
+	def pais_de_establecimiento(self, establecimiento: str | None) -> str:
+		return next((p for e, _n, p in self.nombres_establecimiento if e == establecimiento), "")
 
 	def modelo_de_sales_person(self, nombre: str) -> str:
 		for modelo, texto in self.texto_sales_person_por_modelo:

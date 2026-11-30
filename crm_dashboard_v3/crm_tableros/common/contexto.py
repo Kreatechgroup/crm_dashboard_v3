@@ -3,7 +3,8 @@
 - Un asesor ve solo su información: todos sus Sales Person del tablero juntos
   (en Plus, el de Proyectos y el de Retail).
 - Un jefe (rol configurado en el tablero) ve la tienda completa y puede elegir
-  a cada asesor.
+  a cada asesor. Un jefe global (``ConfigTablero.jefes_globales``) ve todas las
+  tiendas del tablero; un jefe de tienda, solo aquellas donde tiene Sales Person.
 """
 
 from dataclasses import dataclass, field
@@ -30,6 +31,13 @@ class Asesor:
 	# Creative): sus ventas cuentan para la meta del tablero, pero su meta no se suma
 	# (es copia de la del establecimiento).
 	otros_sales_persons: dict[str, str] = field(default_factory=dict)
+	# Jefe de tienda que también vende: sus ventas cuentan, pero no tiene meta individual
+	# (la meta de su Sales Person es la de la tienda).
+	ventas_propias: bool = False
+
+	@property
+	def sales_persons_de_meta(self) -> dict[str, str]:
+		return {} if self.ventas_propias else self.sales_persons
 
 	def sales_persons_de(self, modelo: str | None = None) -> list[str]:
 		return [sp for sp, m in self.sales_persons.items() if modelo in (None, m)]
@@ -56,6 +64,8 @@ class Contexto:
 	es_jefe: bool = False
 	establecimientos: list[str] = field(default_factory=list)
 	mensaje: str | None = None
+	# Jefe global de un tablero con varias tiendas que todavía no elige cuál ver.
+	pedir_establecimiento: bool = False
 
 	@property
 	def fraccion_del_mes(self) -> float:
@@ -166,10 +176,22 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 	)
 
 	if ctx.es_jefe:
+		global_ = es_jefe_global(t, usuario)
 		ctx.establecimientos = establecimientos_con_asesores(t)
+		propios = [s.establecimiento for s in _del_tablero(t, sps)]
+		if not global_:
+			ctx.establecimientos = [e for e in ctx.establecimientos if e in tiendas_del_jefe(t, sps)]
+			if not ctx.establecimientos:
+				ctx.mensaje = _(
+					"Tienes rol de jefe en {0}, pero ninguno de tus Sales Person activos es de {1}. "
+					"Pide que se ligue tu Sales Person de jefe de tienda a tu empleado."
+				).format(t.titulo, ", ".join(t.establecimientos))
+				return ctx
 		if establecimiento and establecimiento not in ctx.establecimientos:
 			frappe.throw(_("{0} no atiende el establecimiento {1}.").format(t.titulo, establecimiento))
-		propios = [s.establecimiento for s in _del_tablero(t, sps)]
+		if not establecimiento and global_ and t.pedir_establecimiento and len(ctx.establecimientos) > 1:
+			ctx.pedir_establecimiento = True
+			return ctx
 		ctx.establecimiento = establecimiento or next(
 			(e for e in propios if e in ctx.establecimientos), next(iter(ctx.establecimientos), None)
 		)
@@ -203,6 +225,19 @@ def es_jefe(t: ConfigTablero, usuario: str) -> bool:
 	return bool(set(frappe.get_roles(usuario)) & set(t.roles_jefe))
 
 
+def es_jefe_global(t: ConfigTablero, usuario: str) -> bool:
+	return bool(set(frappe.get_roles(usuario)) & set(t.jefes_globales))
+
+
+def tiendas_del_jefe(t: ConfigTablero, sps: list) -> list[str]:
+	"""Establecimientos de un jefe de tienda: los de su Sales Person de jefe (p. ej. «Jefe de
+	Showroom …») si tiene; si no, todos los de sus Sales Person del tablero."""
+	del_tablero = _del_tablero(t, sps)
+	texto = t.texto_sales_person_meta_tienda
+	de_jefe = [s.establecimiento for s in del_tablero if texto and texto in s.name]
+	return list(dict.fromkeys(de_jefe or [s.establecimiento for s in del_tablero]))
+
+
 def establecimientos_con_asesores(t: ConfigTablero) -> list[str]:
 	return sorted(
 		set(
@@ -223,8 +258,9 @@ def establecimientos_con_asesores(t: ConfigTablero) -> list[str]:
 def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	"""Asesores con Sales Person en la tienda, empleado activo y usuario.
 
-	Los jefes del tablero (por rol) no se cuentan como asesores aunque tengan
-	Sales Person en la tienda.
+	Los jefes globales del tablero (por rol) no se cuentan como asesores aunque tengan
+	Sales Person en la tienda. Los demás jefes tampoco, salvo que el tablero muestre
+	sus ventas propias (``jefes_con_ventas_propias``): entonces aparecen sin meta.
 	"""
 	sps = frappe.get_all(
 		"Sales Person",
@@ -238,17 +274,18 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 		filters={"name": ["in", list({s.employee for s in sps})], "status": "Active", "user_id": ["is", "set"]},
 		fields=["name", "employee_name", "user_id"],
 	)
-	jefes = set(
-		frappe.get_all(
-			"Has Role",
-			filters={
-				"parenttype": "User",
-				"parent": ["in", [e.user_id for e in empleados] or [""]],
-				"role": ["in", list(t.roles_jefe)],
-			},
-			pluck="parent",
-		)
+	roles = frappe.get_all(
+		"Has Role",
+		filters={
+			"parenttype": "User",
+			"parent": ["in", [e.user_id for e in empleados] or [""]],
+			"role": ["in", list(t.roles_jefe)],
+		},
+		fields=["parent", "role"],
 	)
+	globales = {r.parent for r in roles if r.role in t.jefes_globales}
+	jefes = {r.parent for r in roles} - globales
+	excluidos = globales if t.jefes_con_ventas_propias else globales | jefes
 	otros = _otros_sales_persons([e.name for e in empleados], establecimiento)
 	de_la_tienda = {s.name for s in sps}
 	asesores = [
@@ -262,9 +299,10 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 				for s in otros
 				if s.employee == e.name and s.name not in de_la_tienda
 			},
+			ventas_propias=e.user_id in jefes,
 		)
 		for e in empleados
-		if e.user_id not in jefes
+		if e.user_id not in excluidos
 	]
 	return sorted(asesores, key=lambda a: a.nombre)
 
