@@ -1,0 +1,53 @@
+/* CRM Retail (asesores de Abito) · lo propio de este tablero.
+   La base y los componentes compartidos (indicadores, panel, tablas, histórico, consolidado)
+   están en public/css/crm_tableros/common.css. */
+
+/* Todo el ancho solo en esta página (el CSS de la página queda cargado al navegar por ERPNext). */
+[data-page-route="crm-retail"] .page-head .container,
+[data-page-route="crm-retail"] .page-body.container { max-width: none; }
+[data-page-route="crm-retail"] .crm { max-width: 1920px; margin-inline: auto; }
+
+/* Indicadores */
+.crm-ret-kpi-cab { display: flex; align-items: center; justify-content: space-between; gap: var(--crm-esp-2); flex-wrap: wrap; }
+.crm-ret-barra-verde { background: var(--crm-ganada); }
+.crm-ret-barra-amarillo { background: var(--crm-ambar-2); }
+.crm-ret-barra-rojo { background: var(--crm-perdida); }
+.crm-ret-barra-gris { background: var(--crm-gris-bg); }
+.crm-ret-verde { color: var(--crm-verde); }
+.crm-ret-ambar { color: var(--crm-ambar-2); }
+.crm-ret-rojo { color: var(--crm-rojo); }
+.crm-ret-embudo { display: flex; align-items: flex-end; gap: var(--crm-esp-4); margin-top: var(--crm-esp-2); min-height: 92px; }
+.crm-ret-embudo > div { display: flex; flex-direction: column; align-items: center; gap: var(--crm-esp-1); font-size: var(--crm-fs-sm); color: var(--crm-muted); }
+.crm-ret-embudo strong { font-size: var(--crm-fs-lg); color: var(--crm-texto); }
+.crm-ret-embudo-barra { display: block; width: 44px; border-radius: var(--crm-radio-sm) var(--crm-radio-sm) 0 0; }
+.crm-ret-v { background: var(--crm-gris-bg); }
+.crm-ret-c { background: var(--crm-retail); }
+.crm-ret-b { background: var(--crm-retail-tx); }
+
+/* Resumen por asesor (vista de tienda) */
+.crm-ret-resumen { margin-top: 14px; }
+
+/* Lista de hoy + columna lateral (Cerrar el ciclo y visitas) */
+.crm-ret-dia { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 14px; margin-top: 14px; align-items: start; }
+.crm-ret-lateral { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.crm-ret-filtros { display: flex; flex-wrap: wrap; gap: var(--crm-esp-2); margin: var(--crm-esp-2) 0; }
+.crm-ret-tabla-lista td { vertical-align: middle; }
+.crm-ret-fila-sel td { background: var(--crm-azul-bg); }
+.crm-ret-flag { display: inline-block; margin-left: var(--crm-esp-1); padding: 1px 7px; border-radius: var(--crm-radio-pill); font-size: var(--crm-fs-xs); font-weight: 600; color: var(--crm-texto-2); background: var(--crm-columna); }
+.crm-ret-flag-ambar { color: var(--crm-ambar-tx); background: var(--crm-ambar-bg); }
+.crm-ret-quien { display: block; margin-top: 2px; font-size: var(--crm-fs-xs); font-weight: 600; color: var(--crm-retail-tx); }
+.crm-ret-boton-fila { min-height: var(--crm-toque); padding: 0 14px; border-radius: var(--crm-radio-md); font-size: var(--crm-fs-md); font-weight: 600; white-space: nowrap; }
+.crm-ret-boton-oscuro { border: 0; background: var(--crm-texto); color: var(--crm-card); }
+.crm-ret-ciclo-item { display: flex; align-items: center; justify-content: space-between; gap: var(--crm-esp-3); padding: var(--crm-esp-3) 0; border-top: 1px solid var(--crm-borde-suave); }
+.crm-ret-ciclo-item:first-of-type { border-top: 0; }
+.crm-ret-visita { display: flex; align-items: center; justify-content: space-between; gap: var(--crm-esp-2); padding: var(--crm-esp-2) 0; border-top: 1px solid var(--crm-borde-suave); flex-wrap: wrap; }
+
+/* Panel lateral */
+.crm-ret-panel-cab { margin: var(--crm-esp-3) 0; }
+.crm-ret-panel-cab h2 { margin: 0 0 var(--crm-esp-1); }
+.crm-ret-ciclo-fila { display: flex; flex-direction: column; gap: var(--crm-esp-2); }
+.crm-ret-ciclo-dato { display: flex; flex-direction: column; gap: 2px; font-size: var(--crm-fs-md); }
+
+@media (max-width: 1023px) {
+	.crm-ret-dia { grid-template-columns: minmax(0, 1fr); }
+}
