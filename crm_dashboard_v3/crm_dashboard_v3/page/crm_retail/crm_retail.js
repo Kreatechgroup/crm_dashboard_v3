@@ -5,10 +5,12 @@
 const API_RETAIL = "crm_dashboard_v3.crm_tableros.retail.api.";
 // Visitas sin oportunidad visibles antes de «Ver todas».
 const VISITAS_VISIBLES = 8;
+// «Cerrar el ciclo»: cotizaciones que se muestran por tanda («Ver 20 más»).
+const CICLO_POR_TANDA = 20;
 
 // Funciones de common.js que usa esta página. Si el navegador trae en caché un common.js
 // viejo le faltará alguna: se avisa en la página en vez de dejarla en blanco.
-const COMUNES_RETAIL = ["TableroBase", "VistasDelMes", "llamar", "abrir_lista", "confirmar", "plural"];
+const COMUNES_RETAIL = ["TableroBase", "VistasDelMes", "llamar", "abrir_lista", "confirmar", "plural", "titular_panel", "atrapar_foco"];
 
 // Aviso de carga fallida: no depende de common.js ni de common.css (pueden ser los que fallaron).
 function aviso_fallo_retail($contenedor, error) {
@@ -56,6 +58,10 @@ class TableroRetail extends BaseRetail {
 			ganar: null,
 			motivo: "",
 			perdiendo: null,
+			// Panel de la cotización: el motivo de pérdida aparece solo al elegir «Dar por perdida».
+			perder_abierto: false,
+			// Filtros de «Cerrar el ciclo»: antigüedad, asesor (usuario), búsqueda y cuántas se ven.
+			cf: this.filtros_ciclo_vacios(),
 			vf: this.visita_vacia(),
 			todas_visitas: false,
 			modo_cons: "",
@@ -69,6 +75,10 @@ class TableroRetail extends BaseRetail {
 		this.origen_foco = null;
 		this.enlazar_eventos();
 		this.cargar();
+	}
+
+	filtros_ciclo_vacios() {
+		return { grupo: "", usuario: "", buscar: "", visibles: CICLO_POR_TANDA };
 	}
 
 	visita_vacia() {
@@ -89,8 +99,9 @@ class TableroRetail extends BaseRetail {
 		else this.cargar_historico();
 		const p = this.estado.panel;
 		if (p && p.tipo === "cotizacion") this.abrir_cotizacion(p.name);
-		if (p && p.tipo === "ciclo") this.abrir_ciclo(p.ciclo);
-		if (p && p.tipo === "visita" && !this.datos.visitas_sin_oportunidad.some((v) => v.name === p.name)) this.cerrar_panel();
+		if (p && p.tipo === "ciclo") this.abrir_ciclo(p.ciclo, this.estado.cf.usuario);
+		if (p && p.tipo === "visita" && !p.de_cotizacion && !this.datos.visitas_sin_oportunidad.some((v) => v.name === p.name)) this.cerrar_panel();
+		if (p && p.tipo === "visita" && p.de_cotizacion) this.cerrar_panel();
 	}
 
 	al_cambiar_alcance() {
@@ -179,7 +190,7 @@ class TableroRetail extends BaseRetail {
 				</div>
 			</div>
 			<div class="crm-panel-fondo" data-accion="cerrar-panel" hidden></div>
-			<aside class="crm-card crm-panel" role="dialog" aria-modal="false" aria-label="${__("Detalle")}" tabindex="-1" hidden></aside>
+			<aside class="crm-card crm-panel" role="dialog" aria-modal="true" aria-label="${__("Detalle")}" tabindex="-1" hidden></aside>
 			${this.historico ? this.html_historico() : `<section class="crm-historico crm-card">${this.html_cargando()}</section>`}`;
 	}
 
@@ -218,7 +229,7 @@ class TableroRetail extends BaseRetail {
 			<div class="crm-card crm-kpi-meta crm-kpi-ritmo-${this.e(tono)}">
 				<div class="crm-ret-kpi-cab"><span class="crm-kpi-titulo">${this.e(titulo_meta)}</span>${this.tag_estado(k.estado)}</div>
 				<div class="crm-kpi-fila">
-					<span class="crm-kpi-valor">${this.e(this.dinero(k.facturado))}</span>
+					${this.num_erp(this.dinero(k.facturado), "Sales Invoice", "facturado", __("Ver las facturas del mes"), "crm-kpi-valor")}
 					<span class="crm-kpi-de">${__("de")} ${this.e(con_meta ? this.dinero(k.meta) : __("sin meta individual"))}</span>
 				</div>
 				<div class="crm-barra" role="img" aria-label="${this.e(con_meta ? __("{0}% de la meta; ritmo esperado {1}%", [k.porcentaje, k.ritmo]) : pie_meta)}">
@@ -235,19 +246,38 @@ class TableroRetail extends BaseRetail {
 			<div class="crm-card">
 				<div class="crm-kpi-titulo">${this.e(titulo_embudo)}</div>
 				<div class="crm-ret-embudo" role="img" aria-label="${this.e(__("{0} visitas, {1} cotizaron, {2} compraron", [e.visitas, e.cotizaron, e.compraron]))}">
-					<div><strong class="crm-num">${this.e(e.visitas)}</strong><span class="crm-ret-embudo-barra crm-ret-v" style="height:46px"></span><span>${__("visitas")}</span></div>
-					<div><strong class="crm-num">${this.e(e.cotizaron)}</strong><span class="crm-ret-embudo-barra crm-ret-c" style="height:${alto(e.cotizaron)}px"></span><span>${__("cotizaron")}</span></div>
-					<div><strong class="crm-num">${this.e(e.compraron)}</strong><span class="crm-ret-embudo-barra crm-ret-b" style="height:${alto(e.compraron)}px"></span><span>${__("compraron")}</span></div>
+					<div>${this.num_erp(e.visitas, "Visit Log", "visitas", __("Ver las visitas"), "crm-num")}<span class="crm-ret-embudo-barra crm-ret-v" style="height:46px"></span><span>${__("visitas")}</span></div>
+					<div>${this.num_erp(e.cotizaron, "Visit Log", "cotizaron", __("Ver las visitas que pidieron cotización"), "crm-num")}<span class="crm-ret-embudo-barra crm-ret-c" style="height:${alto(e.cotizaron)}px"></span><span>${__("cotizaron")}</span></div>
+					<div>${this.num_erp(e.compraron, "Visit Log", "compraron", __("Ver las visitas con compra"), "crm-num")}<span class="crm-ret-embudo-barra crm-ret-b" style="height:${alto(e.compraron)}px"></span><span>${__("compraron")}</span></div>
 				</div>
 			</div>
 			<div class="crm-card">
 				<div class="crm-kpi-titulo">${this.e(titulo_cierre)}</div>
-				<div class="crm-kpi-valor">${this.e(k.cierre == null ? "—" : k.cierre + "%")}</div>
+				${k.cierre == null ? `<div class="crm-kpi-valor">—</div>` : this.num_erp(k.cierre + "%", "Visit Log", "compraron", __("Ver las visitas con compra"), "crm-kpi-valor")}
 				<div class="crm-kpi-pie">${this.e(nota_cierre)}</div>
 			</div>`;
 	}
 
+	// Número de un indicador que abre en ERPNext la lista de los registros que lo forman.
+	num_erp(texto, doctype, clave, ayuda, clase) {
+		return `<button type="button" class="crm-ret-num ${clase}" data-accion="erp" data-doctype="${this.e(doctype)}" data-nombres="kpi:${this.e(clave)}"
+			title="${this.e(ayuda)}" aria-label="${this.e(texto + " · " + ayuda)}">${this.e(texto)}</button>`;
+	}
+
+	nombres_de_vistas(clave) {
+		if (clave.startsWith("kpi:")) return this.datos.indicadores.nombres[clave.slice(4)];
+		return super.nombres_de_vistas(clave);
+	}
+
 	html_resumen() {
+		// Conteo que abre su panel filtrado por ese asesor (o su día, si es la lista o las visitas).
+		const celda = (texto, n, accion, valor, tono, usuarios) =>
+			`<td class="crm-der crm-num ${tono}">${
+				n
+					? `<button type="button" class="crm-boton-texto crm-ret-num" data-accion="${accion}" data-valor="${this.e(valor)}"
+						${usuarios ? `data-usuario="${this.e(usuarios.join(","))}"` : ""}>${this.e(texto)}</button>`
+					: this.e(texto)
+			}</td>`;
 		const filas = this.datos.resumen
 			.map(
 				(r) => `
@@ -255,27 +285,28 @@ class TableroRetail extends BaseRetail {
 				<td class="crm-izq"><button type="button" class="crm-enlace crm-peso-600" data-accion="asesor" data-valor="${this.e(r.empleado)}">${this.e(
 					r.ventas_propias ? __("{0} · ventas propias", [r.nombre]) : r.nombre
 				)}</button></td>
-				<td class="crm-der crm-num">${this.e(this.dinero(r.facturado))} <span class="crm-sub">· ${this.e(r.porcentaje == null ? __("sin meta") : r.porcentaje + "%")}</span></td>
 				<td>${this.tag_estado(r.estado)}</td>
+				<td class="crm-der crm-num">${this.e(this.dinero(r.facturado))} <span class="crm-sub">· ${this.e(r.porcentaje == null ? __("sin meta") : r.porcentaje + "%")}</span></td>
+				${celda(r.lista + (r.rojas ? " · " + __("{0} rojas", [r.rojas]) : ""), r.lista, "asesor", r.empleado, r.rojas ? "crm-celda-ambar" : "crm-celda-ok")}
+				${celda(r.vencidas.cantidad + " · " + this.dinero(r.vencidas.monto), r.vencidas.cantidad, "ciclo-asesor", "vencidas", "", r.usuarios)}
+				${celda(r.borradores, r.borradores, "ciclo-asesor", "borradores", r.borradores ? "crm-celda-ambar" : "crm-celda-ok", r.usuarios)}
+				${celda(r.visitas_sin_oportunidad, r.visitas_sin_oportunidad, "asesor", r.empleado, r.visitas_sin_oportunidad ? "crm-celda-ambar" : "crm-celda-ok")}
 				<td class="crm-der crm-num">${this.e(r.meta ? Math.round((r.proyeccion / r.meta) * 100) + "%" : this.dinero(r.proyeccion))}</td>
 				<td class="crm-der crm-num">${this.e(`${r.embudo.visitas} · ${r.embudo.cotizaron} · ${r.embudo.compraron}`)}</td>
 				<td class="crm-der crm-num">${this.e(r.cierre == null ? "—" : r.cierre + "%")}</td>
-				<td class="crm-der crm-num">${this.e(r.lista + (r.rojas ? " · " + __("{0} rojas", [r.rojas]) : ""))}</td>
-				<td class="crm-der crm-num">${this.e(r.vencidas.cantidad + " · " + this.dinero(r.vencidas.monto))}</td>
-				<td class="crm-der crm-num ${r.borradores ? "crm-celda-ambar" : "crm-celda-ok"}">${this.e(r.borradores)}</td>
-				<td class="crm-der crm-num ${r.visitas_sin_oportunidad ? "crm-celda-ambar" : "crm-celda-ok"}">${this.e(r.visitas_sin_oportunidad)}</td>
 			</tr>`
 			)
 			.join("");
 		return `
-			<div class="crm-card-titulo"><h2>${__("Resumen por asesor")}</h2><span class="crm-sub">${__("Toca un nombre para ver solo su información")}</span></div>
+			<div class="crm-card-titulo"><h2>${__("Resumen por asesor")}</h2><span class="crm-sub">${__("Toca un nombre o un conteo para ver solo lo de ese asesor")}</span></div>
 			<p class="crm-nota">${__("Lista de hoy = cotizaciones vigentes por atender (rojas = 8 a 14 días sin contacto). Vencidas y borradores = lo que está en «Cerrar el ciclo».")}</p>
 			<div class="crm-scroll">
 				<table class="crm-tabla crm-tabla-resumen">
 					<thead><tr>
-						<th class="crm-izq">${__("Asesor")}</th><th class="crm-der">${__("Facturado vs meta")}</th><th>${__("Estado")}</th><th class="crm-der">${__("Proyección")}</th>
-						<th class="crm-der">${__("Visitas · cotizaron · compraron")}</th><th class="crm-der">${__("Cierre")}</th><th class="crm-der">${__("Lista de hoy")}</th>
-						<th class="crm-der">${__("Vencidas")}</th><th class="crm-der">${__("Borradores")}</th><th class="crm-der">${__("Visitas sin oportunidad")}</th>
+						<th class="crm-izq">${__("Asesor")}</th><th>${__("Estado")}</th><th class="crm-der">${__("Facturado vs meta")}</th>
+						<th class="crm-der">${__("Lista de hoy")}</th><th class="crm-der">${__("Vencidas")}</th><th class="crm-der">${__("Borradores")}</th>
+						<th class="crm-der">${__("Visitas sin oportunidad")}</th><th class="crm-der">${__("Proyección")}</th>
+						<th class="crm-der">${__("Visitas · cotizaron · compraron")}</th><th class="crm-der">${__("Cierre")}</th>
 					</tr></thead>
 					<tbody>${filas}</tbody>
 				</table>
@@ -312,7 +343,7 @@ class TableroRetail extends BaseRetail {
 						${q.oportunidad ? "" : `<span class="crm-ret-flag">${__("sin oportunidad")}</span>`}
 						${q.vence_manana ? `<span class="crm-ret-flag crm-ret-flag-ambar">${__("vence mañana")}</span>` : ""}
 						${this.individual() ? "" : `<span class="crm-ret-quien">${this.e(this.primer_nombre(q.asesor))}</span>`}</td>
-					<td><a class="crm-mono" href="/app/quotation/${encodeURIComponent(q.name)}">${this.e(q.name)}</a></td>
+					<td><a class="crm-mono crm-ret-enlace" href="/app/quotation/${encodeURIComponent(q.name)}">${this.e(q.name)}</a></td>
 					<td class="crm-der crm-num crm-nowrap">${this.e(this.dinero(q.monto))}</td>
 					<td class="crm-der crm-num">${this.e(q.dias)}</td>
 					<td class="crm-der"><button type="button" class="${q.semaforo.clave === "rojo" ? "crm-ret-boton-oscuro" : "crm-boton-blanco"} crm-ret-boton-fila"
@@ -382,8 +413,9 @@ class TableroRetail extends BaseRetail {
 			.map(
 				(x) => `
 			<div class="crm-ret-visita">
-				<div><a class="crm-mono" href="/app/visit-log/${encodeURIComponent(x.name)}">${this.e(x.name)}</a>
-					<span class="crm-sub">· ${this.e(x.cuando)}${this.individual() ? "" : " · " + this.e(this.primer_nombre(x.asesor))}</span></div>
+				<div class="crm-ret-visita-dato"><span class="crm-ret-visita-txt">${this.e(x.comentario || __("Sin comentario"))}</span>
+					<span class="crm-sub"><a class="crm-mono crm-ret-enlace" href="/app/visit-log/${encodeURIComponent(x.name)}">${this.e(x.name)}</a>
+					· ${this.e(x.cuando)}${this.individual() ? "" : " · " + this.e(this.primer_nombre(x.asesor))}</span></div>
 				<button type="button" class="crm-boton-blanco crm-ret-boton-fila" data-accion="visita" data-name="${this.e(x.name)}">${__("Crear oportunidad")}</button>
 			</div>`
 			)
@@ -417,6 +449,7 @@ class TableroRetail extends BaseRetail {
 		const estaba = !$p.prop("hidden");
 		$p.html(html);
 		$p.prop("hidden", !p);
+		crm_tableros.titular_panel($p);
 		this.$body.find(".crm-panel-fondo").prop("hidden", !p);
 		if (p && !estaba) $p.trigger("focus");
 		if (!p && estaba) this.devolver_foco();
@@ -440,7 +473,7 @@ class TableroRetail extends BaseRetail {
 
 	abrir_cotizacion(name) {
 		this.estado.panel = { tipo: "cotizacion", name };
-		Object.assign(this.estado, { af: { tipo: "", com: "", prox: "" }, intento: null, act_ok: false, ganar: null, motivo: "" });
+		Object.assign(this.estado, { af: { tipo: "", com: "", prox: "" }, intento: null, act_ok: false, ganar: null, motivo: "", perder_abierto: false });
 		this.cot = null;
 		this.pintar_panel();
 		return crm_tableros.llamar(API_RETAIL + "get_cotizacion", { nombre: name }, { freeze: false }).then((c) => {
@@ -449,9 +482,9 @@ class TableroRetail extends BaseRetail {
 		});
 	}
 
-	abrir_ciclo(clave) {
+	abrir_ciclo(clave, usuario) {
 		this.estado.panel = { tipo: "ciclo", ciclo: clave };
-		Object.assign(this.estado, { perdiendo: null, motivo: "", intento: null });
+		Object.assign(this.estado, { perdiendo: null, motivo: "", intento: null, cf: { ...this.filtros_ciclo_vacios(), usuario: usuario || "" } });
 		this.ciclo = null;
 		this.pintar_panel();
 		return crm_tableros.llamar(API_RETAIL + "get_ciclo", { tipo: clave, ...this.args() }, { freeze: false }).then((l) => {
@@ -502,15 +535,25 @@ class TableroRetail extends BaseRetail {
 			</div>`
 				: c.oportunidad
 				? ""
-				: `<div class="crm-aviso-gris">${__("Esta cotización no tiene oportunidad: el seguimiento se registra en la oportunidad. Crea la oportunidad desde su visita o en ERPNext.")}</div>`;
+				: this.html_sin_oportunidad();
 		const acciones = c.cerrada
 			? `<div class="crm-aviso-gris">${this.e(__("La oportunidad ya está cerrada ({0}).", [c.etapa]))}</div>`
-			: `
-			${this.estado.ganar ? this.html_ganar() : `<button type="button" class="crm-boton-verde crm-boton-grande crm-peso-600" data-accion="ganar">${__("Ganada · crear orden")}</button>`}
+			: this.estado.ganar
+			? this.html_ganar()
+			: this.estado.perder_abierto
+			? `
 			<div class="crm-form crm-mt-10">
-				<label>${__("Motivo de pérdida (obligatorio para perder)")}<select class="crm-select" data-modelo="motivo"><option value="">${__("Elegir motivo…")}</option>${this.html_motivos()}</select></label>
+				<label>${__("Motivo de pérdida")} *<select class="crm-select" data-modelo="motivo"><option value="">${__("Elegir motivo…")}</option>${this.html_motivos()}</select></label>
 				${this.estado.intento === "perder" && !this.estado.motivo ? `<div role="alert" class="crm-alerta">${__("Elige un motivo de pérdida.")}</div>` : ""}
-				<button type="button" class="${this.estado.motivo ? "crm-boton-rojo" : "crm-boton-blanco"} crm-boton-grande crm-peso-600" data-accion="perder">${__("Dar por perdida")}</button>
+				<div class="crm-acciones-fila">
+					<button type="button" class="crm-boton-rojo crm-boton-mediano crm-flex-1" data-accion="perder">${__("Dar por perdida")}</button>
+					<button type="button" class="crm-boton-blanco crm-boton-mediano" data-accion="cancelar-perder">${__("Cancelar")}</button>
+				</div>
+			</div>`
+			: `
+			<div class="crm-ret-acciones-sec crm-mt-10">
+				<button type="button" class="crm-ret-contorno crm-ret-contorno-verde" data-accion="ganar">${__("Ganada · crear orden")}</button>
+				<button type="button" class="crm-ret-contorno crm-ret-contorno-rojo" data-accion="abrir-perder">${__("Dar por perdida…")}</button>
 			</div>`;
 		const op = c.oportunidad
 			? `${__("Oportunidad")} <a class="crm-mono" href="/app/opportunity/${encodeURIComponent(c.oportunidad)}">${this.e(c.oportunidad)}</a>${c.etapa ? " · " + this.e(c.etapa) : ""}`
@@ -518,15 +561,56 @@ class TableroRetail extends BaseRetail {
 		return `
 			${this.html_cerrar()}
 			<div class="crm-ret-panel-cab">
-				<h2>${this.e(c.cliente)}</h2>
+				<h2>${this.e(c.contacto.consumidor_final ? c.contacto.nombre || __("Consumidor final") : c.cliente)}</h2>
 				<div class="crm-sub">${this.e([c.name, this.dinero(c.monto), __("{0} días sin contacto", [c.dias]), c.asesor].filter(Boolean).join(" · "))}</div>
 				<div class="crm-sub">${op}</div>
 			</div>
+			${this.html_contacto()}
 			<h3 class="crm-hist-tit">${__("Registrar seguimiento")}</h3>
 			${seguimiento}
 			${acciones}
-			<h3 class="crm-hist-tit">${this.e(__("Historial · Opportunity Activity ({0})", [c.historial.length]))}</h3>
+			<h3 class="crm-hist-tit">${this.e(__("Historial de contactos ({0})", [c.historial.length]))}</h3>
 			${hist}`;
+	}
+
+	// Franja de contacto: nombre, teléfono y correo de la cotización, para llamar o escribir.
+	html_contacto() {
+		const k = this.cot.contacto;
+		if (!k.telefono && !k.correo) {
+			return `<div class="crm-ret-contacto crm-sub">${this.e(
+				__("La cotización no tiene teléfono ni correo de contacto. Agrégalos en ERPNext.")
+			)}</div>`;
+		}
+		const copiar = (valor, que) =>
+			`<button type="button" class="crm-enlace crm-ret-enlace" data-accion="copiar" data-valor="${this.e(valor)}" aria-label="${this.e(__("Copiar {0}", [que]))}">${__("Copiar")}</button>`;
+		const nombre = k.nombre && !k.consumidor_final ? `<span>${this.e(k.nombre)}</span>` : k.consumidor_final ? `<span>${__("Consumidor final")}</span>` : "";
+		const tel = k.telefono
+			? `<span class="crm-ret-contacto-dato"><a class="crm-num crm-ret-enlace" href="tel:${this.e(k.telefono.replace(/\s+/g, ""))}">${this.e(k.telefono)}</a>
+				${copiar(k.telefono, __("teléfono"))}
+				${k.whatsapp ? `<a class="crm-ret-enlace" href="https://wa.me/${this.e(k.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</span>`
+			: "";
+		const correo = k.correo
+			? `<span class="crm-ret-contacto-dato"><a class="crm-ret-enlace" href="mailto:${this.e(k.correo)}">${this.e(k.correo)}</a>${copiar(k.correo, __("correo"))}</span>`
+			: "";
+		return `<div class="crm-ret-contacto" aria-label="${__("Contacto")}">${nombre}${tel}${correo}</div>`;
+	}
+
+	// Cotización sin oportunidad: se crea desde su visita (visita y oportunidad quedan ligadas).
+	html_sin_oportunidad() {
+		const c = this.cot;
+		if (c.visita) {
+			return `
+			<div class="crm-aviso-gris">${this.e(
+				__("Esta cotización no tiene oportunidad. Créala desde su visita {0} del {1} para poder registrar el contacto.", [c.visita.name, this.fecha(c.visita.fecha_hora)])
+			)}</div>
+			<button type="button" class="crm-boton-morado crm-boton-grande crm-peso-600 crm-mt-8" data-accion="ir-visita" data-name="${this.e(c.visita.name)}">${__("Ir a la visita")}</button>`;
+		}
+		const ventana = c.ventana_visita ? __("del {0} al {1}", [this.fecha(c.ventana_visita[0]), this.fecha(c.ventana_visita[1])]) : "";
+		return `
+			<div class="crm-aviso-gris">${this.e(
+				__("Esta cotización no tiene oportunidad y no hay una visita pendiente que haya pedido cotización {0}. Crea la oportunidad en ERPNext.", [ventana]).replace(/\s+\./, ".")
+			)}</div>
+			<a class="crm-boton-blanco crm-boton-mediano crm-mt-8 crm-ret-boton-enlace" href="/app/quotation/${encodeURIComponent(c.name)}">${__("Abrir la cotización en ERPNext")}</a>`;
 	}
 
 	html_ganar() {
@@ -557,7 +641,7 @@ class TableroRetail extends BaseRetail {
 						.join("")
 				: `<div class="crm-aviso-gris">${__("Este cliente no tiene órdenes de venta recientes. Crea una nueva.")}</div>`;
 		}
-		const falta = g.modo === "nueva" ? (c.vigente && !g.fecha ? [__("fecha de entrega")] : []) : g.orden ? [] : [__("la Sales Order a vincular")];
+		const falta = g.modo === "nueva" ? (c.vigente && !g.fecha ? [__("fecha de entrega")] : []) : g.orden ? [] : [__("la orden de venta a vincular")];
 		const vincular = sin_op
 			? ""
 			: `<button type="button" class="crm-ganar-modo" aria-pressed="${g.modo === "vincular"}" data-accion="modo-ganar" data-valor="vincular">${this.e(
@@ -566,9 +650,9 @@ class TableroRetail extends BaseRetail {
 		return `
 			<div role="group" aria-label="${__("Ganada")}" class="crm-ganar">
 				<div><div class="crm-ganar-tit">${__("Ganada")}</div>
-					<div class="crm-pista">${__("Toda cotización ganada queda ligada a una Sales Order. Elige una opción.")}</div></div>
+					<div class="crm-pista">${__("Toda cotización ganada queda ligada a una orden de venta. Elige una opción.")}</div></div>
 				<div class="crm-ganar-modos">
-					<button type="button" class="crm-ganar-modo" aria-pressed="${g.modo === "nueva"}" data-accion="modo-ganar" data-valor="nueva">${__("Crear nueva Sales Order")}</button>
+					<button type="button" class="crm-ganar-modo" aria-pressed="${g.modo === "nueva"}" data-accion="modo-ganar" data-valor="nueva">${__("Crear orden de venta")}</button>
 					${vincular}
 				</div>
 				${sin_op ? `<div class="crm-pista">${__("Esta cotización no tiene oportunidad: solo se puede crear una orden nueva.")}</div>` : ""}
@@ -576,7 +660,7 @@ class TableroRetail extends BaseRetail {
 				${g.intento && falta.length ? `<div role="alert" class="crm-alerta">${this.e(__("Falta: {0}", [falta.join(", ")]))}</div>` : ""}
 				<div class="crm-acciones-fila">
 					<button type="button" class="crm-boton-verde crm-boton-mediano crm-flex-1" data-accion="confirmar-ganar" ${g.modo === "nueva" && !c.vigente ? "disabled" : ""}>${this.e(
-						g.modo === "nueva" ? __("Crear Sales Order") : __("Vincular y marcar ganada")
+						g.modo === "nueva" ? __("Crear orden de venta") : __("Vincular y marcar ganada")
 					)}</button>
 					<button type="button" class="crm-boton-blanco crm-boton-mediano" data-accion="cancelar-ganar">${__("Cancelar")}</button>
 				</div>
@@ -597,8 +681,59 @@ class TableroRetail extends BaseRetail {
 			viejas: __("Salieron de la lista de hoy: renuévalas si siguen vivas o dalas por perdidas."),
 		};
 		if (!this.ciclo) return `${this.html_cerrar()}<h2>${this.e(titulos[clave])}</h2>${this.html_cargando()}`;
-		const filas = this.ciclo.length
-			? this.ciclo
+		return `
+			${this.html_cerrar()}
+			<h2>${this.e(titulos[clave])} <span class="crm-sub">(${this.ciclo.length} · ${this.e(this.dinero(this.ciclo.reduce((t, q) => t + q.monto, 0)))})</span></h2>
+			<p class="crm-nota">${this.e(ayuda[clave])}</p>
+			${this.html_filtros_ciclo(clave)}
+			<div class="crm-ret-ciclo-filas">${this.html_filas_ciclo(clave)}</div>`;
+	}
+
+	html_filtros_ciclo(clave) {
+		const cf = this.estado.cf;
+		const pildora = (campo, valor, texto) =>
+			`<button type="button" class="crm-pildora crm-pildora-oscura crm-pildora-sm" aria-pressed="${cf[campo] === valor}"
+				data-accion="filtro-ciclo" data-campo="${campo}" data-valor="${this.e(valor)}">${this.e(texto)}</button>`;
+		const cuenta = (campo, valor) => this.ciclo.filter((q) => !valor || q[campo] === valor).length;
+		const grupos =
+			clave === "vencidas"
+				? `<div role="group" aria-label="${__("Antigüedad")}" class="crm-ret-filtros">
+					${pildora("grupo", "", __("Todas · {0}", [this.ciclo.length]))}
+					${pildora("grupo", "menos_30", __("Menos de 30 días · {0}", [cuenta("grupo", "menos_30")]))}
+					${pildora("grupo", "30_90", __("30 a 90 días · {0}", [cuenta("grupo", "30_90")]))}
+					${pildora("grupo", "mas_90", __("Más de 90 días · {0}", [cuenta("grupo", "mas_90")]))}
+				</div>`
+				: "";
+		const usuarios = [...new Map(this.ciclo.map((q) => [q.usuario, q.asesor])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+		const asesores =
+			!this.individual() && usuarios.length > 1
+				? `<div role="group" aria-label="${__("Asesor")}" class="crm-ret-filtros">
+					${pildora("usuario", "", __("Todos los asesores"))}
+					${usuarios.map(([u, n]) => pildora("usuario", u, `${this.primer_nombre(n)} · ${cuenta("usuario", u)}`)).join("")}
+				</div>`
+				: "";
+		return `${grupos}${asesores}
+			<label class="crm-ret-buscar">${__("Buscar")}
+				<input type="search" class="crm-input" data-ciclo-buscar value="${this.e(cf.buscar)}" placeholder="${__("Cliente o número de cotización")}" autocomplete="off"></label>`;
+	}
+
+	// Filas de «Cerrar el ciclo» con los filtros, de mayor monto a menor y por tandas.
+	ciclo_filtrado() {
+		const cf = this.estado.cf;
+		const texto = cf.buscar.trim().toLowerCase();
+		return this.ciclo.filter(
+			(q) =>
+				(!cf.grupo || q.grupo === cf.grupo) &&
+				(!cf.usuario || cf.usuario.split(",").includes(q.usuario)) &&
+				(!texto || (q.cliente || "").toLowerCase().includes(texto) || q.name.toLowerCase().includes(texto))
+		);
+	}
+
+	html_filas_ciclo(clave) {
+		const todas = this.ciclo_filtrado();
+		const visibles = todas.slice(0, this.estado.cf.visibles);
+		const filas = visibles.length
+			? visibles
 					.map((q) => {
 						const botones =
 							clave === "borradores"
@@ -627,7 +762,7 @@ class TableroRetail extends BaseRetail {
 							.join(" · ");
 						return `
 						<div class="crm-item crm-ret-ciclo-fila">
-							<div class="crm-ret-ciclo-dato"><a class="crm-mono" href="/app/quotation/${encodeURIComponent(q.name)}"><strong>${this.e(q.name)}</strong></a>
+							<div class="crm-ret-ciclo-dato"><a class="crm-mono crm-ret-enlace" href="/app/quotation/${encodeURIComponent(q.name)}"><strong>${this.e(q.name)}</strong></a>
 								<span>${this.e(q.cliente)} · <strong>${this.e(this.dinero(q.monto))}</strong></span>
 								<span class="crm-sub">${this.e(detalle)}</span></div>
 							<div class="crm-acciones-fila">${botones}</div>
@@ -635,22 +770,27 @@ class TableroRetail extends BaseRetail {
 						</div>`;
 					})
 					.join("")
-			: `<p class="crm-sub">${__("Nada pendiente.")}</p>`;
-		return `
-			${this.html_cerrar()}
-			<h2>${this.e(titulos[clave])} <span class="crm-sub">(${this.ciclo.length})</span></h2>
-			<p class="crm-nota">${this.e(ayuda[clave])}</p>
-			${filas}`;
+			: `<p class="crm-sub">${this.ciclo.length ? __("Ninguna con estos filtros.") : __("Nada pendiente.")}</p>`;
+		const resto = todas.length - visibles.length;
+		const mas = resto
+			? `<button type="button" class="crm-boton-blanco crm-boton-mediano crm-mt-8" data-accion="ciclo-mas">${this.e(
+					__("Ver {0} más (de {1})", [Math.min(CICLO_POR_TANDA, resto), resto])
+			  )}</button>`
+			: "";
+		const cuenta = todas.length !== this.ciclo.length ? `<p class="crm-sub" role="status">${this.e(__("{0} de {1}", [todas.length, this.ciclo.length]))}</p>` : "";
+		return `${cuenta}${filas}${mas}`;
 	}
 
 	html_panel_visita() {
 		const name = this.estado.panel.name;
-		const v = this.datos.visitas_sin_oportunidad.find((x) => x.name === name);
+		// La visita de una cotización sin oportunidad puede ser de otro mes: viene con la cotización.
+		const de_cot = this.cot && this.cot.visita && this.cot.visita.name === name ? this.cot.visita : null;
+		const v = this.datos.visitas_sin_oportunidad.find((x) => x.name === name) || de_cot;
 		if (!v) return `${this.html_cerrar()}<p class="crm-sub">${__("La visita ya tiene oportunidad.")}</p>`;
 		const f = this.estado.vf;
 		const falta = [];
 		if (f.modo === "nueva") {
-			if (!f.party_name.trim()) falta.push(__("cliente o lead"));
+			if (!f.party_name.trim()) falta.push(__("cliente o prospecto"));
 			if (!(Number(f.monto) > 0)) falta.push(__("monto estimado"));
 			if (!f.tipo) falta.push(__("tipo de oportunidad"));
 		} else if (!f.sel) falta.push(__("la oportunidad a vincular"));
@@ -670,8 +810,8 @@ class TableroRetail extends BaseRetail {
 				<div class="crm-form">
 					<label>${__("Tipo de tercero")}<select class="crm-select" data-modelo="vf.opportunity_from">
 						<option value="Customer" ${f.opportunity_from === "Customer" ? "selected" : ""}>${__("Cliente")}</option>
-						<option value="Lead" ${f.opportunity_from === "Lead" ? "selected" : ""}>${__("Lead")}</option></select></label>
-					<label>${__("Cliente o lead")} *<input type="text" class="crm-input" data-modelo="vf.party_name" data-buscar="party" value="${this.e(f.party_name)}"
+						<option value="Lead" ${f.opportunity_from === "Lead" ? "selected" : ""}>${__("Prospecto")}</option></select></label>
+					<label>${__("Cliente o prospecto")} *<input type="text" class="crm-input" data-modelo="vf.party_name" data-buscar="party" value="${this.e(f.party_name)}"
 						placeholder="${__("Escribe para buscar")}" list="crm-ret-terceros" autocomplete="off"><datalist id="crm-ret-terceros"></datalist></label>
 					<label>${__("Monto estimado")} *<input type="number" min="0" step="0.01" class="crm-input" data-modelo="vf.monto" value="${this.e(f.monto)}"></label>
 					<label>${__("Tipo de oportunidad")} *<select class="crm-select" data-modelo="vf.tipo"><option value="">${__("Elige el tipo")}</option>${tipos}</select></label>
@@ -721,7 +861,15 @@ class TableroRetail extends BaseRetail {
 			else this.estado[ruta[0]][ruta[1]] = $c.val();
 			if (ruta[0] === "af") this.estado.act_ok = false;
 		});
-		// Sugerencias de cliente o lead mientras se escribe (búsqueda de ERPNext, con permisos).
+		$b.on(
+			"input",
+			"[data-ciclo-buscar]",
+			frappe.utils.debounce((ev) => {
+				Object.assign(this.estado.cf, { buscar: ev.target.value || "", visibles: CICLO_POR_TANDA });
+				this.$body.find(".crm-ret-ciclo-filas").html(this.html_filas_ciclo(this.estado.panel.ciclo));
+			}, 250)
+		);
+		// Sugerencias de cliente o prospecto mientras se escribe (búsqueda de ERPNext, con permisos).
 		$b.on("input", '[data-buscar="party"]', frappe.utils.debounce((ev) => this.sugerir_terceros(ev.target), 300));
 		$b.on("keydown", (ev) => {
 			if (ev.key === "Escape" && !this.$body.find(".crm-panel").prop("hidden")) this.cerrar_panel();
@@ -744,7 +892,7 @@ class TableroRetail extends BaseRetail {
 	accion(nombre, $t) {
 		const valor = $t.attr("data-valor");
 		const name = $t.attr("data-name");
-		if (["cotizacion", "ciclo", "visita"].includes(nombre)) this.recordar_origen($t);
+		if (["cotizacion", "ciclo", "visita", "ciclo-asesor"].includes(nombre)) this.recordar_origen($t);
 		const acciones = {
 			vista: () => {
 				this.estado.vista = valor;
@@ -764,6 +912,28 @@ class TableroRetail extends BaseRetail {
 			"cerrar-panel": () => this.cerrar_panel(),
 			cotizacion: () => this.abrir_cotizacion(name),
 			ciclo: () => this.abrir_ciclo(valor),
+			"ciclo-asesor": () => this.abrir_ciclo(valor, $t.attr("data-usuario")),
+			"filtro-ciclo": () => {
+				Object.assign(this.estado.cf, { [$t.attr("data-campo")]: valor, visibles: CICLO_POR_TANDA });
+				this.pintar_panel();
+			},
+			"ciclo-mas": () => {
+				this.estado.cf.visibles += CICLO_POR_TANDA;
+				this.$body.find(".crm-ret-ciclo-filas").html(this.html_filas_ciclo(this.estado.panel.ciclo));
+			},
+			copiar: () => frappe.utils.copy_to_clipboard(valor),
+			"ir-visita": () => {
+				Object.assign(this.estado, { panel: { tipo: "visita", name, de_cotizacion: true }, vf: this.visita_vacia(), intento: null });
+				this.pintar_panel();
+			},
+			"abrir-perder": () => {
+				Object.assign(this.estado, { perder_abierto: true, motivo: "", intento: null });
+				this.pintar_panel();
+			},
+			"cancelar-perder": () => {
+				Object.assign(this.estado, { perder_abierto: false, motivo: "", intento: null });
+				this.pintar_panel();
+			},
 			visita: () => {
 				Object.assign(this.estado, { panel: { tipo: "visita", name }, vf: this.visita_vacia(), intento: null });
 				this.pintar_panel();
@@ -835,10 +1005,34 @@ class TableroRetail extends BaseRetail {
 				next_contact_date: af.prox || this.cot.proximo_contacto_sugerido,
 			})
 			.then((r) => {
-				Object.assign(this.estado, { af: { tipo: "", com: "", prox: "" }, intento: null, act_ok: true });
 				const etapa = r && r.etapa ? " " + __("Etapa: {0}.", [r.etapa]) : "";
-				this.refrescar_tras_accion(__("Contacto registrado.") + etapa);
+				frappe.show_alert({ message: __("Contacto registrado.") + etapa, indicator: "green" });
+				const fila = this.datos.lista.find((q) => q.name === this.cot.name);
+				if (fila) {
+					fila.dias = 0;
+					fila.semaforo = { clave: "verde", color: __("Verde"), texto: __("Verde") };
+					this.$body.find(".crm-ret-lista").html(this.html_lista_hoy());
+				}
+				this.abrir_cotizacion(this.cot.name).then(() => {
+					Object.assign(this.estado, { act_ok: true });
+					this.pintar_panel();
+				});
+				this.recalcular_en_segundo_plano();
 			});
+	}
+
+	// Indicadores, lista, «Cerrar el ciclo» y visitas recalculados sin congelar la pantalla
+	// ni tocar el panel abierto.
+	recalcular_en_segundo_plano() {
+		return crm_tableros.llamar(this.opciones.metodo, this.args(), { freeze: false }).then((d) => {
+			if (d.mensaje || d.pedir_establecimiento) return;
+			this.datos = d;
+			this.$body.find(".crm-kpis").html(this.html_kpis());
+			this.$body.find(".crm-ret-resumen").html(d.vista_tienda ? this.html_resumen() : "");
+			this.$body.find(".crm-ret-lista").html(this.html_lista_hoy());
+			this.$body.find(".crm-ret-ciclo").html(this.html_ciclo());
+			this.$body.find(".crm-ret-visitas").html(this.html_visitas());
+		});
 	}
 
 	confirmar_ganar() {
