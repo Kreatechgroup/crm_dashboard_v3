@@ -202,7 +202,7 @@ crm_tableros.TableroBase = class TableroBase {
 				this.estado.establecimiento = d.establecimiento;
 				this.page.set_title(d.tablero_titulo || this.opciones.titulo);
 				this.pintar();
-				if (!d.mensaje) this.despues_de_cargar(d);
+				if (!d.mensaje && !d.pedir_establecimiento) this.despues_de_cargar(d);
 			});
 	}
 
@@ -212,6 +212,10 @@ crm_tableros.TableroBase = class TableroBase {
 			this.$body.html(`
 				${this.html_encabezado()}
 				<div class="crm-vacio-total"><h2>${this.e(d.titulo)}</h2><p>${this.e(d.mensaje)}</p></div>`);
+			return;
+		}
+		if (d.pedir_establecimiento) {
+			this.$body.html(this.html_encabezado() + this.html_elegir_tienda());
 			return;
 		}
 		this.$body.html(this.html_encabezado() + this.html_contenido());
@@ -226,8 +230,8 @@ crm_tableros.TableroBase = class TableroBase {
 		const tiendas =
 			d.es_jefe && d.establecimientos && d.establecimientos.length > 1
 				? `<label class="crm-campo-inline">${__("Tienda")}
-						<select class="crm-select" data-cambio="establecimiento">${d.establecimientos
-							.map((x) => `<option value="${this.e(x)}" ${x === d.establecimiento ? "selected" : ""}>${this.e(x)}</option>`)
+						<select class="crm-select" data-cambio="establecimiento">${d.pedir_establecimiento ? `<option value="">${__("Elegir…")}</option>` : ""}${this.tiendas()
+							.map((x) => `<option value="${this.e(x.valor)}" ${x.valor === d.establecimiento ? "selected" : ""}>${this.e(x.nombre)}</option>`)
 							.join("")}</select></label>`
 				: "";
 		return `
@@ -243,6 +247,31 @@ crm_tableros.TableroBase = class TableroBase {
 			</div>`;
 	}
 
+	// Tiendas que puede ver el jefe, con su nombre visible (p. ej. «Abito Panamá · Dream Plaza»).
+	tiendas() {
+		const d = this.datos;
+		return d.tiendas && d.tiendas.length ? d.tiendas : (d.establecimientos || []).map((x) => ({ valor: x, nombre: x, pais: "" }));
+	}
+
+	// Jefe global con varias tiendas: elige cuál ver antes de cargar datos.
+	html_elegir_tienda() {
+		const botones = this.tiendas()
+			.map(
+				(x) => `
+				<button type="button" class="crm-tienda-opcion" data-accion="elegir-tienda" data-valor="${this.e(x.valor)}">
+					<strong>${this.e(x.pais || x.nombre)}</strong>
+					<span>${this.e(x.nombre)}</span>
+				</button>`
+			)
+			.join("");
+		return `
+			<section class="crm-card crm-elegir-tienda" aria-label="${__("Elegir tienda")}">
+				<h2>${__("¿Qué tienda quieres ver?")}</h2>
+				<p class="crm-sub">${__("Después puedes cambiar de tienda con el selector «Tienda» o enfocarte en un asesor.")}</p>
+				<div class="crm-tienda-opciones">${botones}</div>
+			</section>`;
+	}
+
 	subtitulo() {
 		const d = this.datos;
 		if (!d.subtitulo) return "";
@@ -255,7 +284,9 @@ crm_tableros.TableroBase = class TableroBase {
 	html_ver() {
 		const d = this.datos;
 		if (!d.es_jefe) return "";
-		const opciones = [[null, __("Toda la tienda")]].concat(d.asesores.map((a) => [a.empleado, a.nombre]));
+		const opciones = [[null, __("Toda la tienda")]].concat(
+			d.asesores.map((a) => [a.empleado, a.ventas_propias ? __("{0} · ventas propias", [a.nombre]) : a.nombre])
+		);
 		return `
 			<div role="group" aria-label="${__("Qué ver")}" class="crm-ver">
 				<span class="crm-ver-label">${__("Ver:")}</span>
@@ -279,7 +310,11 @@ crm_tableros.TableroBase = class TableroBase {
 			const $t = $(ev.currentTarget);
 			const nombre = $t.attr("data-accion");
 			if (nombre === "asesor") this.elegir_asesor($t.attr("data-valor"));
-			else this.accion(nombre, $t);
+			else if (nombre === "elegir-tienda") {
+				Object.assign(this.estado, { establecimiento: $t.attr("data-valor") || null, asesor: null });
+				this.al_cambiar_alcance();
+				this.cargar();
+			} else this.accion(nombre, $t);
 		});
 		this.$body.on("change", "[data-cambio]", (ev) => {
 			const $t = $(ev.currentTarget);
@@ -325,3 +360,562 @@ crm_tableros.TableroBase = class TableroBase {
 
 	cambio() {}
 };
+
+
+// ----------------------------------------------------------------------
+// Vistas del mes compartidas por los tableros: «Oportunidades por estado e histórico» y
+// «Consolidado por asesor» (common/historico.py y common/consolidado.py). Cada tablero las
+// agrega a su clase con crm_tableros.VistasDelMes(crm_tableros.TableroBase); el tablero
+// guarda en this.historico y this.consolidado lo que devuelve el servidor.
+// ----------------------------------------------------------------------
+crm_tableros.VistasDelMes = (Base) =>
+	class extends Base {
+		texto_modelos() {
+			return this.datos.modelos.join(__(" y "));
+		}
+
+		// Proyectos va en morado y Retail en azul, en los dos tableros.
+		es_modelo_principal(modelo) {
+			return modelo === "Proyectos";
+		}
+
+		// Un solo modelo (CRM Retail): sin columna Total ni filtros por modelo, que repetirían lo mismo.
+		un_modelo() {
+			return this.datos.modelos.length === 1;
+		}
+
+		// Ventas de otra empresa del asesor (p. ej. Grupo Creative), que también cuentan para la meta.
+		es_otra_empresa(empresa) {
+			return !!empresa && empresa !== this.datos.company;
+		}
+
+		// ------------------------------------------------------------------
+		// Oportunidades por estado e histórico
+		// ------------------------------------------------------------------
+
+		html_historico() {
+			const h = this.historico;
+			if (!h || h.mensaje) return `<section class="crm-historico"></section>`;
+			const actual = h.mes_actual;
+			const quien = this.es_alcance_individual() ? this.nombre_alcance() : __("Toda la tienda");
+			const segmentos = h.estados.map((s) => {
+				const n = actual.por_estado[s.clave].cantidad;
+				return { ...s, n, pct: actual.total ? Math.round((n / actual.total) * 100) : 0 };
+			});
+			const corte = this.fecha(h.dia_de_corte);
+			const barra = segmentos
+				.map((s) => `<div class="crm-c-${this.e(s.clave)}" style="width:${s.pct}%" title="${this.e(s.titulo + ": " + s.n)}"></div>`)
+				.join("");
+			const lista = segmentos
+				.map(
+					(s) => `
+					<button type="button" class="crm-estado-fila" data-accion="erp" data-doctype="Opportunity" data-nombres="estado:${this.e(s.clave)}">
+						<span class="crm-punto crm-c-${this.e(s.clave)}" aria-hidden="true"></span>
+						<span>${this.e(s.titulo)}</span>
+						<strong class="crm-num">${this.e(s.n)}</strong>
+						<span class="crm-estado-pct">${this.e(s.pct)}%</span>
+					</button>`
+				)
+				.join("");
+			const leyenda = `<div class="crm-grafica-leyenda">${h.estados
+				.map((s) => `<span><span class="crm-punto crm-c-${this.e(s.clave)}" aria-hidden="true"></span>${this.e(s.titulo)}</span>`)
+				.join("")}</div>`;
+			const grafica = (titulo, sub, valores, segs, campo_nombres, doctype, formato, con_leyenda) => {
+				const max = Math.max(1, ...valores);
+				const cols = h.meses
+					.map((m, i) => {
+						const alto = (valores[i] / max) * 120;
+						return `
+							<button type="button" class="crm-barra-col" data-accion="erp" data-doctype="${doctype}" data-nombres="hist:${campo_nombres}:${i}"
+								title="${this.e(m.etiqueta + ": " + formato(valores[i]))}" aria-label="${this.e(m.etiqueta + ": " + formato(valores[i]))}">
+								<span class="crm-barra-val">${this.e(formato(valores[i]))}</span>
+								${segs(m, i, alto)}
+							</button>`;
+					})
+					.join("");
+				return `
+					<div class="crm-grafica">
+						<div class="crm-grafica-tit">${this.e(titulo)}</div>
+						<div class="crm-grafica-sub">${this.e(sub)}</div>
+						${con_leyenda ? leyenda : ""}
+						<div class="crm-barras">${cols}</div>
+						<div class="crm-meses">${h.meses.map((m) => `<div>${this.e(m.etiqueta)}</div>`).join("")}</div>
+					</div>`;
+			};
+			const totales = h.meses.map((m) => Object.values(m.oportunidades).reduce((a, b) => a + b, 0));
+			const apiladas = (m, i, alto) =>
+				h.estados
+					.slice()
+					.reverse()
+					.map((s) => {
+						const v = m.oportunidades[s.clave];
+						return `<span class="crm-barra-seg crm-c-${this.e(s.clave)}" style="height:${totales[i] ? Math.max(v ? 2 : 0, (v / totales[i]) * alto) : 0}px"></span>`;
+					})
+					.join("");
+			const simple = (clase) => (m, i, alto) => `<span class="crm-barra-seg ${clase}" style="height:${Math.max(alto > 0 ? 2 : 0, alto)}px"></span>`;
+			return `
+				<section aria-label="${__("Oportunidades por estado e histórico")}" class="crm-historico crm-card">
+					<div class="crm-historico-fila">
+						<div class="crm-estados">
+							<h2>${this.e(__("Oportunidades por estado · {0}", [this.texto_modelos()]))}</h2>
+							<p class="crm-historico-sub">${this.e(
+								__("{0} · creadas en {1} (al {2}) · {3}", [quien, this.mes_en_texto(), corte, crm_tableros.plural(actual.total, __("oportunidad"), __("oportunidades"))])
+							)}</p>
+							<p class="crm-nota">${__("Tasa de cierre de los últimos {0} meses:", [h.meses.length])} <strong>${
+				h.tasa_cierre == null ? "—" : this.e(h.tasa_cierre + "%")
+			}</strong> ${__("(ganadas ÷ ganadas + perdidas)")}</p>
+							<div class="crm-barra-estados" role="img" aria-label="${this.e(segmentos.map((s) => s.titulo + " " + s.n).join(", "))}">${barra}</div>
+							<div class="crm-estados-lista">${lista}</div>
+						</div>
+						<div class="crm-graficas-col">
+							<h2>${this.e(__("Histórico · últimos {0} meses · {1}", [h.meses.length, this.texto_modelos()]))}</h2>
+							<p class="crm-historico-sub">${this.e(__("Calculado para {0} · el mes en curso va al {1} · toca una barra para ver sus registros", [quien, corte]))}</p>
+							<div class="crm-graficas">
+								${grafica(__("Oportunidades creadas"), __("por mes, según su estado actual"), totales, apiladas, "nombres_oportunidades", "Opportunity", String, true)}
+								${grafica(
+									__("Monto cotizado"),
+									__("cotizaciones enviadas por mes, sin IVA"),
+									h.meses.map((m) => m.cotizado),
+									simple("crm-c-cotizada"),
+									"nombres_cotizado",
+									"Quotation",
+									(n) => this.compacto(n),
+									false
+								)}
+								${grafica(
+									__("Venta facturada"),
+									__("Sales Person de {0}", [this.datos.modelos.join(" + ")]),
+									h.meses.map((m) => m.facturado),
+									simple("crm-c-ganada"),
+									"nombres_facturado",
+									"Sales Invoice",
+									(n) => this.compacto(n),
+									false
+								)}
+							</div>
+						</div>
+					</div>
+				</section>`;
+		}
+
+		// ------------------------------------------------------------------
+		// Consolidado por asesor
+		// ------------------------------------------------------------------
+
+		pintar_consolidado() {
+			this.$body.find(".crm-consolidado").html(this.html_consolidado());
+		}
+
+		claves_cons() {
+			const c = this.consolidado;
+			if (this.un_modelo()) return c.modelos.slice();
+			return this.estado.modo_cons ? [this.estado.modo_cons] : c.modelos.concat([c.total]);
+		}
+
+		html_consolidado() {
+			const c = this.consolidado;
+			if (!c || c.mensaje) return "";
+			const modos = [["", this.texto_modelos()]].concat(c.modelos.map((m) => [m, __("Solo {0}", [m])]));
+			const nota = c.vista_tienda
+				? `<strong>${__("Toda la tienda")}</strong> ${__(
+						"suma a todos los asesores: toca un monto subrayado para ver sus documentos (cada uno dice de qué asesor es). Debajo, el resumen de cada asesor; «Ver como lo ve…» abre su consolidado tal como lo ve el asesor. Montos sin IVA."
+				  )}`
+				: `<strong>${__("Toca un monto subrayado")}</strong> ${__(
+						"para ver sus documentos vinculados. Facturado = facturas del mes atribuidas por la tabla Comisiones Asesor de su orden de venta (o creadas por el asesor sin orden), no por el Sales Team. Montos sin IVA."
+				  )}`;
+			return `
+				<div class="crm-cons-cab">
+					<div>
+						<h2>${__("Consolidado por asesor")}</h2>
+						<p class="crm-sub crm-sub-pegado">${this.e(
+							this.un_modelo()
+								? __("{0} · ventas {1} de cada asesor", [this.subtitulo_mes(), this.texto_modelos()])
+								: __("{0} · separado por el Sales Person de cada modelo de cada asesor", [this.subtitulo_mes()])
+						)}</p>
+					</div>
+					<div role="group" aria-label="${__("Separar por modelo de venta")}" class="crm-cons-modos" ${this.un_modelo() ? "hidden" : ""}>${modos
+						.map(
+							([v, l]) =>
+								`<button type="button" class="crm-pildora crm-pildora-oscura crm-pildora-sm" aria-pressed="${this.estado.modo_cons === v}"
+									data-accion="modo-cons" data-valor="${this.e(v)}">${this.e(l)}</button>`
+						)
+						.join("")}</div>
+				</div>
+				<p class="crm-nota">${nota}</p>
+				${c.vista_tienda ? this.html_cons_tienda() : `<div class="crm-cons-tarjetas">${c.tarjetas.map((t, i) => this.html_tarjeta_cons(t, i)).join("")}</div>
+				${this.estado.det ? this.html_documentos() : ""}`}`;
+		}
+
+		// Vista de tienda: la tarjeta completa de la tienda (con sus documentos) y debajo el resumen de cada asesor.
+		html_cons_tienda() {
+			const [tienda, ...asesores] = this.consolidado.tarjetas;
+			return `
+				<div class="crm-cons-tarjetas crm-cons-tarjetas-una">${this.html_tarjeta_cons(tienda, 0)}</div>
+				${this.estado.det ? this.html_documentos() : ""}
+				<h3 class="crm-cons-subtit">${__("Resumen por asesor")}</h3>
+				<div class="crm-cons-tarjetas">${asesores.map((t, i) => this.html_tarjeta_cons(t, i + 1)).join("")}</div>`;
+		}
+
+		subtitulo_mes() {
+			const corte = this.texto_corte();
+			return this.datos.etiqueta_mes + (corte ? " " + corte : "");
+		}
+
+		clase_modelo(k) {
+			const c = this.consolidado;
+			if (k === c.total) return "crm-th-total";
+			return this.es_modelo_principal(k) ? "crm-th-proyectos" : "crm-th-retail";
+		}
+
+		html_tarjeta_cons(t, i) {
+			const c = this.consolidado;
+			const claves = this.claves_cons();
+			const detalle = t.detalle;
+			const celda = (k, campo, v, sub, doctype) => {
+				const td = k === c.total ? "crm-td-total" : "";
+				const contenido = `<strong>${this.e(v)}</strong><span>${this.e(sub || "")}</span>`;
+				if (!campo) return `<td class="${td}"><div class="crm-celda-plana">${contenido}</div></td>`;
+				if (detalle && ["facturas", "ordenes", "cotizado", "vigentes"].includes(campo)) {
+					const on = this.estado.det && this.estado.det.tarjeta === i && this.estado.det.modelo === k && this.estado.det.tipo === campo;
+					return `<td class="${td}"><button type="button" class="crm-celda" aria-pressed="${!!on}" title="${__("Ver los documentos")}"
+						data-accion="documentos" data-tarjeta="${i}" data-modelo="${this.e(k)}" data-tipo="${campo}">${contenido}</button></td>`;
+				}
+				return `<td class="${td}"><button type="button" class="crm-celda" data-accion="erp" data-doctype="${doctype}"
+					data-nombres="cons:${i}:${this.e(k)}:${campo}">${contenido}</button></td>`;
+			};
+			const filas = [
+				[__("Meta del mes"), (k, x) => celda(k, null, this.dinero(x.meta))],
+				[__("Facturado"), (k, x) => celda(k, "facturas", this.dinero(x.facturado), __("{0} · {1}%", [crm_tableros.plural(x.facturas.length, __("factura"), __("facturas")), x.porcentaje]), "Sales Invoice")],
+				[__("Órdenes de venta del mes"), (k, x) => celda(k, "ordenes", this.dinero(x.ordenes.monto), crm_tableros.plural(x.ordenes.nombres.length, __("orden"), __("órdenes")), "Sales Order")],
+				[__("Cotizado en el mes"), (k, x) => celda(k, "cotizado", this.dinero(x.cotizado.monto), crm_tableros.plural(x.cotizado.nombres.length, __("cotización"), __("cotizaciones")), "Quotation")],
+				[__("Cotizaciones vigentes"), (k, x) => celda(k, "vigentes", this.dinero(x.vigentes.monto), crm_tableros.plural(x.vigentes.nombres.length, __("abierta"), __("abiertas")), "Quotation")],
+				[__("Oportunidades abiertas"), (k, x) => celda(k, "abiertas", String(x.abiertas.cantidad), "", "Opportunity")],
+				[
+					__("Oportunidades creadas en {0}", [this.mes_en_texto()]),
+					(k, x) => celda(k, "creadas", String(x.creadas.cantidad), __("{0} · {1}", [crm_tableros.plural(x.creadas.ganadas, __("ganada"), __("ganadas")), crm_tableros.plural(x.creadas.perdidas, __("perdida"), __("perdidas"))]), "Opportunity"),
+				],
+			];
+			const cabeza = (primera) =>
+				`<thead><tr><th>${this.e(primera)}</th>${claves.map((k) => `<th class="${this.clase_modelo(k)}">${this.e(k)}</th>`).join("")}</tr></thead>`;
+			const tabla = `
+				<div class="crm-scroll crm-mt-10">
+					<table class="crm-tabla crm-tabla-cons">
+						${cabeza(__("Indicador"))}
+						<tbody>${filas.map(([l, f]) => `<tr><td>${this.e(l)}</td>${claves.map((k) => f(k, t.columnas[k])).join("")}</tr>`).join("")}</tbody>
+					</table>
+				</div>`;
+			const abrir =
+				c.vista_tienda && !t.es_tienda
+					? `<button type="button" class="crm-cons-abrir" data-accion="asesor" data-valor="${this.e(t.empleado)}">${this.e(
+							__("Ver como lo ve {0} →", [this.primer_nombre(t.nombre)])
+					  )}</button>`
+					: "";
+			// Con «Solo Proyectos» o «Solo Retail», el avance es el de la meta de ese modelo.
+			const modo = this.estado.modo_cons;
+			const estado = modo && !this.un_modelo() ? t.columnas[modo].estado : t.estado;
+			const texto_estado = modo && !this.un_modelo() ? __("{0}: {1}", [modo, estado.texto]) : estado.texto;
+			return `
+				<div class="crm-cons-tarjeta ${t.es_tienda ? "crm-cons-tarjeta-tienda" : ""}">
+					<div class="crm-cons-tarjeta-cab"><strong>${this.e(t.nombre)}</strong>${this.tag(estado, texto_estado)}${abrir}</div>
+					${tabla}
+					${this.html_comision(t, i, cabeza)}
+					${this.html_barras_cons(t)}
+				</div>`;
+		}
+
+		html_comision(t, i, cabeza) {
+			const claves = this.claves_cons();
+			const r = t.comision.resumen;
+			const tasa = (x) => (x.tasas.length ? x.tasas.map((v) => v + "%").join(" / ") : "—");
+			const fila = (label, f, clase) =>
+				`<tr class="${clase || ""}"><td>${this.e(label)}</td>${claves
+					.map((k) => {
+						const [v, sub] = f(r[k]);
+						return `<td class="${k === this.consolidado.total && !clase ? "crm-td-total" : ""}"><div class="crm-celda-plana"><strong>${this.e(v)}</strong><span>${this.e(
+							sub || ""
+						)}</span></div></td>`;
+					})
+					.join("")}</tr>`;
+			const mes = this.mes_en_texto();
+			const resumen = `
+				<div class="crm-scroll">
+					<table class="crm-tabla crm-tabla-cons">
+						${cabeza(__("Cálculo"))}
+						<tbody>
+							${fila(__("Facturas atribuidas en {0}", [mes]), (x) => [this.dinero(x.atribuido), __("{0} · neto × distribución", [crm_tableros.plural(x.cantidad, __("factura"), __("facturas"))])])}
+							${fila(__("Cantidad pagada"), (x) => [this.dinero(x.cobrado), __("{0}% de lo facturado", [x.atribuido ? Math.round((x.cobrado / x.atribuido) * 100) : 0])])}
+							${fila(__("× commission_rate del Sales Person"), (x) => [tasa(x), __("campo commission_rate")])}
+							${fila(__("÷ 100 = Comisión"), (x) => [this.dinero(x.comision), ""], "crm-fila-comision")}
+							${fila(__("Comisión futura (cuando el cliente pague)"), (x) => [this.dinero(x.futura), __("saldo pendiente sin IVA × tasa ÷ 100")], "crm-fila-futura")}
+						</tbody>
+					</table>
+				</div>`;
+			const abierta = this.estado.com_abierta === i;
+			const filas_todas = t.comision.filas;
+			let detalle = "";
+			if (t.detalle) {
+				const con_asesor = t.es_tienda;
+				const columnas = con_asesor ? 12 : 11;
+				const grupos = (this.estado.modo_cons ? [this.estado.modo_cons] : this.consolidado.modelos)
+					.map((m) => {
+						const lista = filas_todas.filter((f) => f.modelo === m);
+						const com = lista.reduce((s, f) => s + f.comision, 0);
+						const fut = lista.reduce((s, f) => s + f.futura, 0);
+						const clase = this.es_modelo_principal(m) ? "crm-grupo-proyectos" : "crm-grupo-retail";
+						return `
+							<tr class="${clase}"><td colspan="${columnas}"><strong>${this.e(m)}</strong> <span class="crm-sub">· ${this.e(
+							__("{0} · comisión {1} · comisión futura {2}", [crm_tableros.plural(lista.length, __("factura"), __("facturas")), this.dinero(com), this.dinero(fut)])
+						)}</span></td></tr>
+							${
+								lista.length
+									? lista
+											.map(
+												(f) => `
+							<tr>
+								<td class="crm-izq"><a class="crm-mono" href="/app/sales-invoice/${encodeURIComponent(f.factura)}"><strong>${this.e(f.factura)}</strong></a>
+									<span class="crm-formula">${this.e(this.fecha(f.fecha))}${f.nota_de_credito ? " · " + __("nota de crédito") : ""}${f.propia ? " · " + __("sin orden") : ""}</span></td>
+								${con_asesor ? `<td class="crm-izq">${this.e(f.asesor)}</td>` : ""}
+								<td class="crm-izq">${this.e(f.cliente)}</td>
+								<td>${this.e(this.dinero(f.neto))}</td><td>${this.e(this.dinero(f.gran_total))}</td><td>${this.e(this.dinero(f.saldo))}</td>
+								<td>${this.e(this.dinero(f.cobrado))}</td><td>${this.e(f.distribucion)}%</td><td>${this.e(f.tasa)}%</td>
+								<td><strong class="${f.comision > 0 ? "crm-celda-ok" : ""}">${this.e(this.dinero(f.comision))}</strong>
+									<span class="crm-formula">${this.e(this.dinero(f.cobrado) + (f.distribucion !== 100 ? ` × ${f.distribucion}%` : "") + ` × ${f.tasa} ÷ 100`)}</span></td>
+								<td>${this.e(this.dinero(f.por_cobrar))}</td>
+								<td><strong>${this.e(this.dinero(f.futura))}</strong><span class="crm-formula">${this.e(this.dinero(f.por_cobrar) + ` × ${f.tasa} ÷ 100`)}</span></td>
+							</tr>`
+											)
+											.join("")
+									: `<tr><td colspan="${columnas}" class="crm-izq crm-sub">${this.e(__("Sin facturas de {0}.", [m]))}</td></tr>`
+							}`;
+					})
+					.join("");
+				const cuantas = this.estado.modo_cons ? filas_todas.filter((f) => f.modelo === this.estado.modo_cons).length : filas_todas.length;
+				detalle = `
+					<button type="button" class="crm-boton-com" data-accion="toggle-comision" data-valor="${i}" aria-expanded="${abierta}">${this.e(
+					__("{0} el cálculo factura por factura ({1})", [abierta ? __("Ocultar") : __("Ver"), cuantas])
+				)}</button>
+					${
+						abierta
+							? `<div class="crm-scroll crm-mt-8"><table class="crm-tabla crm-tabla-facturas">
+								<thead><tr>
+									<th class="crm-izq">${__("Factura")}</th>${con_asesor ? `<th class="crm-izq">${__("Asesor")}</th>` : ""}<th class="crm-izq">${__("Cliente")}</th><th>net_total</th><th>grand_total</th><th>outstanding</th>
+									<th>${__("Pagado")}</th><th>${__("Distribución")}</th><th>${__("Tasa")}</th><th>${__("Comisión")}</th><th>${__("Por cobrar")}</th><th>${__("Comisión futura")}</th>
+								</tr></thead>
+								<tbody>${grupos}</tbody></table></div>`
+							: ""
+					}`;
+			}
+			return `
+				<div class="crm-cons-seccion">
+					<div class="crm-cons-seccion-tit">${this.e(__("Operación de comisión · {0}", [mes]))}</div>
+					<p class="crm-nota crm-mt-4">${__("Por cada factura:")} <strong>${__("cantidad pagada × commission_rate del Sales Person ÷ 100")}</strong>. ${__(
+				"Cantidad pagada = net_total × (grand_total − outstanding_amount) ÷ grand_total, para quitar el IVA del saldo pendiente. La factura se atribuye al asesor por la tabla"
+			)} <strong>${__("Comisiones Asesor")}</strong> ${__("de su orden de venta, no por el Sales Team de la factura.")}</p>
+					${resumen}
+					${detalle}
+				</div>`;
+		}
+
+		html_barras_cons(t) {
+			const modelos = this.estado.modo_cons ? [this.estado.modo_cons] : this.consolidado.modelos;
+			const totales = t.barras.map((b) => modelos.reduce((s, m) => s + (b.por_modelo[m] || 0), 0));
+			const max = Math.max(1, ...totales);
+			const cols = t.barras
+				.map((b, i) => {
+					const alto = (totales[i] / max) * 70;
+					const segs = modelos
+						.slice()
+						.reverse()
+						.map((m) => {
+							const v = b.por_modelo[m] || 0;
+							const clase = this.es_modelo_principal(m) ? "crm-c-proyectos" : "crm-c-retail";
+							return `<span class="crm-barra-seg ${clase}" style="height:${totales[i] ? (v / totales[i]) * alto : 0}px"></span>`;
+						})
+						.join("");
+					const tip = b.etiqueta + ": " + modelos.map((m) => m + " " + this.dinero(b.por_modelo[m] || 0)).join(" · ");
+					return `<div class="crm-barra-col" title="${this.e(tip)}" role="img" aria-label="${this.e(tip)}">
+						<span class="crm-barra-val">${this.e(this.compacto(totales[i]))}</span>${segs}</div>`;
+				})
+				.join("");
+			const rango = t.barras.length ? `${t.barras[0].etiqueta.toLowerCase()} a ${t.barras[t.barras.length - 1].etiqueta.toLowerCase()}` : "";
+			return `
+				<div class="crm-mt-12">
+					<div class="crm-grafica-tit-chica">${this.e(__("Facturado por mes · {0}", [rango]))}</div>
+					<div class="crm-grafica-leyenda">${modelos
+						.map((m) => `<span><span class="crm-punto ${this.es_modelo_principal(m) ? "crm-c-proyectos" : "crm-c-retail"}" aria-hidden="true"></span>${this.e(m)}</span>`)
+						.join("")}</div>
+					<div class="crm-barras crm-barras-bajas">${cols}</div>
+					<div class="crm-meses">${t.barras.map((b) => `<div>${this.e(b.etiqueta)}</div>`).join("")}</div>
+				</div>`;
+		}
+
+		// Documentos vinculados: oportunidad → cotización → orden de venta → factura.
+		html_documentos() {
+			const c = this.consolidado;
+			const det = this.estado.det;
+			const t = c.tarjetas[det.tarjeta];
+			if (!t || !t.documentos) return "";
+			const docs = t.documentos;
+			const fuente = { facturas: docs.facturas, ordenes: docs.ordenes, cotizado: docs.cotizaciones_mes, vigentes: docs.cotizaciones_vigentes };
+			const titulos = { facturas: __("Facturas"), ordenes: __("Órdenes de venta"), cotizado: __("Cotizaciones del mes"), vigentes: __("Cotizaciones vigentes") };
+			const ayudas = {
+				facturas: __("Facturas del mes atribuidas al asesor por la tabla Comisiones Asesor de su orden de venta (con su % de distribución), más las que creó el asesor sin orden de venta, también en otras empresas (p. ej. Grupo Creative). Son las que cuentan para la meta."),
+				ordenes: __("Órdenes de venta del mes separadas por su modelo de venta. Una orden cuenta para la meta cuando se factura."),
+				cotizado: __("Cotizaciones enviadas en el mes, con su estado actual y la oportunidad de la que vienen."),
+				vigentes: __("Cotizaciones abiertas y vigentes hoy: lo que todavía puede convertirse en orden."),
+			};
+			const del_modelo = (lista) => (det.modelo === c.total ? lista : lista.filter((x) => x.modelo === det.modelo));
+			const ruta = { op: "opportunity", qt: "quotation", so: "sales-order", inv: "sales-invoice" };
+			const chip = (nombre, tipo) =>
+				nombre ? `<a class="crm-doc crm-doc-${tipo}" href="/app/${ruta[tipo]}/${encodeURIComponent(nombre)}">${this.e(nombre)}</a>` : "";
+			const estados_cot = { Open: __("Abierta"), Expired: __("Vencida"), Ordered: __("Con orden de venta"), "Partially Ordered": __("Con orden parcial"), Lost: __("Perdida") };
+			const tipo_doc = { facturas: "inv", ordenes: "so", cotizado: "qt", vigentes: "qt" }[det.tipo];
+			const fila = (x) => {
+				let enlaces = "";
+				let estado = "";
+				let tono = "gris";
+				let nota = "";
+				if (det.tipo === "facturas") {
+					enlaces = chip(x.oportunidad, "op") + chip(x.cotizacion, "qt") + chip(x.orden, "so");
+					estado = __("Cuenta para la meta");
+					tono = "verde";
+					nota = x.propia
+						? __("Sin orden de venta: la creó el asesor")
+						: __("Orden de venta {0}", [x.modelo]) + (x.distribucion !== 100 ? " · " + __("{0}% de distribución", [x.distribucion]) : "");
+					if (!x.oportunidad) nota += " · " + __("sin oportunidad");
+					if (this.es_otra_empresa(x.empresa)) nota += " · " + x.empresa;
+					if (t.es_tienda) nota = x.asesor + " · " + nota;
+				} else if (det.tipo === "ordenes") {
+					enlaces = chip(x.oportunidad, "op") + chip(x.cotizacion, "qt") + x.facturas.map((f) => chip(f, "inv")).join("");
+					estado = x.facturado >= 100 ? __("Facturada 100%") : x.facturado > 0 ? __("Facturada {0}%", [Math.round(x.facturado)]) : __("Sin facturar");
+					tono = x.facturado >= 100 ? "verde" : "amarillo";
+					nota = [x.oportunidad ? "" : __("Sin oportunidad ni cotización ligada"), this.es_otra_empresa(x.empresa) ? x.empresa : ""]
+						.filter(Boolean)
+						.join(" · ");
+					if (t.es_tienda) nota = [x.asesor + (x.distribucion !== 100 ? " · " + __("{0}% de distribución", [x.distribucion]) : ""), nota].filter(Boolean).join(" · ");
+				} else {
+					enlaces = chip(x.oportunidad, "op");
+					estado = estados_cot[x.status] || x.status;
+					tono = x.status === "Ordered" ? "verde" : x.status === "Expired" ? "rojo" : "gris";
+					nota = x.oportunidad ? "" : __("Sin oportunidad");
+				}
+				return `
+					<tr>
+						<td>${chip(x.name, tipo_doc)}</td>
+						<td class="crm-nowrap">${this.e(this.fecha(x.fecha))}</td>
+						<td>${this.e(x.cliente)}</td>
+						<td class="crm-der crm-num crm-nowrap crm-peso-600">${this.e(this.dinero(x.monto))}</td>
+						<td><div class="crm-enlaces">${enlaces || "—"}</div></td>
+						<td>${this.tag({ clave: tono, texto: estado }, estado, true)}${nota ? `<span class="crm-doc-nota ${tono === "amarillo" ? "crm-doc-nota-mal" : ""}">${this.e(nota)}</span>` : ""}</td>
+					</tr>`;
+			};
+			const lista = del_modelo(fuente[det.tipo]).slice().sort((a, b) => b.monto - a.monto);
+			const suma = (l) => l.reduce((s, x) => s + x.monto, 0);
+			const grupos = (det.modelo === c.total ? c.modelos : [det.modelo])
+				.map((m) => {
+					const filas = lista.filter((x) => x.modelo === m);
+					const clase = this.es_modelo_principal(m) ? "crm-grupo-proyectos" : "crm-grupo-retail";
+					return `
+						<tr class="${clase}"><td colspan="6"><span class="crm-punto ${this.es_modelo_principal(m) ? "crm-c-proyectos" : "crm-c-retail"} crm-mr-6"></span><strong>${this.e(
+						m
+					)}</strong> <span class="crm-sub">· ${this.e(__("{0} · {1}", [crm_tableros.plural(filas.length, __("documento"), __("documentos")), this.dinero(suma(filas))]))}</span></td></tr>
+						${filas.length ? filas.map(fila).join("") : `<tr><td colspan="6" class="crm-sub">${this.e(__("Sin documentos de {0}.", [m]))}</td></tr>`}`;
+				})
+				.join("");
+			const modelos = [[c.total, __("{0} (separados)", [this.texto_modelos()])]].concat(c.modelos.map((m) => [m, __("Solo {0}", [m])]));
+			const tabs = Object.keys(titulos)
+				.map(
+					(k) =>
+						`<button type="button" role="tab" class="crm-pildora crm-pildora-oscura crm-pildora-sm" aria-selected="${det.tipo === k}" aria-pressed="${det.tipo === k}"
+							data-accion="tipo-docs" data-valor="${k}">${this.e(titulos[k] + " (" + del_modelo(fuente[k]).length + ")")}</button>`
+				)
+				.join("");
+			const total_txt =
+				det.modelo === c.total
+					? __("Total: {0} en {1} ({2}).", [
+							this.dinero(suma(lista)),
+							crm_tableros.plural(lista.length, __("documento"), __("documentos")),
+							c.modelos.map((m) => m + " " + this.dinero(suma(lista.filter((x) => x.modelo === m)))).join(" · "),
+					  ])
+					: __("Total: {0} en {1}.", [this.dinero(suma(lista)), crm_tableros.plural(lista.length, __("documento"), __("documentos"))]);
+			return `
+				<div class="crm-docs">
+					<div class="crm-docs-cab">
+						<div>
+							<h3>${this.e(__("Documentos vinculados · {0}", [t.nombre]))}</h3>
+							<p>${__("Cada documento con la cadena que lo une al resto: oportunidad → cotización → orden de venta → factura.")}</p>
+						</div>
+						<button type="button" class="crm-cerrar" data-accion="cerrar-docs" aria-label="${__("Cerrar documentos")}">×</button>
+					</div>
+					<div role="group" aria-label="${__("Modelo de venta")}" class="crm-docs-filtros" ${this.un_modelo() ? "hidden" : ""}>
+						<span class="crm-sub">${__("Mostrar:")}</span>
+						${modelos
+							.map(
+								([v, l]) =>
+									`<button type="button" class="crm-pildora crm-pildora-oscura crm-pildora-sm" aria-pressed="${det.modelo === v}"
+										data-accion="modelo-docs" data-valor="${this.e(v)}">${this.e(l)}</button>`
+							)
+							.join("")}
+					</div>
+					<div role="tablist" aria-label="${__("Tipo de documento")}" class="crm-docs-filtros crm-mt-10">${tabs}</div>
+					<p class="crm-docs-hint">${this.e(ayudas[det.tipo] + " " + total_txt)}</p>
+					<div class="crm-scroll crm-mt-8">
+						<table class="crm-tabla crm-tabla-docs">
+							<thead><tr><th>${__("Documento")}</th><th>${__("Fecha")}</th><th>${__("Cliente")}</th><th class="crm-der">${__("Monto")}</th>
+								<th>${__("Documentos vinculados")}</th><th>${__("Estado")}</th></tr></thead>
+							<tbody>${grupos}</tbody>
+						</table>
+					</div>
+				</div>`;
+		}
+
+
+		// Registros que forman un número de las vistas del mes (para abrir la lista de ERPNext).
+		nombres_de_vistas(clave) {
+			if (clave.startsWith("hist:")) {
+				const [, campo, i] = clave.split(":");
+				return this.historico.meses[Number(i)][campo];
+			}
+			if (clave.startsWith("estado:")) return this.historico.mes_actual.por_estado[clave.slice(7)].nombres;
+			if (clave.startsWith("cons:")) {
+				const [, i, modelo, campo] = clave.split(":");
+				const col = this.consolidado.tarjetas[Number(i)].columnas[modelo];
+				return campo === "facturas" ? col.facturas : col[campo].nombres;
+			}
+			return null;
+		}
+
+		// Botones del consolidado (modo, comisión y documentos vinculados).
+		accion_vistas(nombre, $t) {
+			const valor = $t.attr("data-valor");
+			const acciones = {
+					"modo-cons": () => {
+						this.estado.modo_cons = valor;
+						this.pintar_consolidado();
+					},
+					"toggle-comision": () => {
+						this.estado.com_abierta = this.estado.com_abierta === Number(valor) ? null : Number(valor);
+						this.pintar_consolidado();
+					},
+					documentos: () => {
+						this.estado.det = { tarjeta: Number($t.attr("data-tarjeta")), modelo: $t.attr("data-modelo"), tipo: $t.attr("data-tipo") };
+						this.pintar_consolidado();
+						const $d = this.$body.find(".crm-docs");
+						if ($d.length) $d[0].scrollIntoView({ behavior: "smooth", block: "start" });
+					},
+					"modelo-docs": () => {
+						this.estado.det.modelo = valor;
+						this.pintar_consolidado();
+					},
+					"tipo-docs": () => {
+						this.estado.det.tipo = valor;
+						this.pintar_consolidado();
+					},
+					"cerrar-docs": () => {
+						this.estado.det = null;
+						this.pintar_consolidado();
+					},
+			};
+			if (acciones[nombre]) acciones[nombre]();
+		}
+	};
