@@ -288,6 +288,18 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	excluidos = globales if t.jefes_con_ventas_propias else globales | jefes
 	otros = _otros_sales_persons([e.name for e in empleados], establecimiento)
 	de_la_tienda = {s.name for s in sps}
+	# Un jefe de tienda solo aparece con ventas propias en la tienda de su Sales Person de jefe
+	# (p. ej. Andrea, jefa de Panamá, no aparece en Guatemala aunque tenga ahí un Sales Person).
+	texto_jefe = t.texto_sales_person_meta_tienda
+	tiendas_de_jefe = {}
+	if texto_jefe:
+		for s in [*({**x, "establecimiento": establecimiento} for x in sps), *otros]:
+			if texto_jefe in s["name"]:
+				tiendas_de_jefe.setdefault(s["employee"], set()).add(s["establecimiento"])
+	de_otra_tienda = {
+		e.user_id for e in empleados if e.name in tiendas_de_jefe and establecimiento not in tiendas_de_jefe[e.name]
+	}
+	excluidos = excluidos | (de_otra_tienda & jefes)
 	asesores = [
 		Asesor(
 			e.name,

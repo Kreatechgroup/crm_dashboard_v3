@@ -35,9 +35,11 @@ def motivos_de_perdida(cfg: ConfigModelo, doctype: str = "Lost Reason") -> list[
 
 	Opportunity.lost_reason usa «Lost Reason»; Quotation usa «Quotation Lost Reason».
 	"""
+	# get_all: es un catálogo de configuración (solo nombres). Los asesores de Abito no tienen
+	# permiso de lectura sobre «Quotation Lost Reason» y sin esto no podrían abrir su tablero.
 	return [
 		m
-		for m in frappe.get_list(doctype, pluck="name", order_by="name asc", limit_page_length=0)
+		for m in frappe.get_all(doctype, pluck="name", order_by="name asc", limit_page_length=0)
 		if motivo_valido(m, cfg)
 	]
 

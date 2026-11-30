@@ -177,6 +177,38 @@ class TestAlcanceRetail(FrappeTestCase):
 		self.assertEqual(set(andrea.sales_persons_de_ventas), {SP_JEFE_PA})
 		self.assertFalse(asesores[1].ventas_propias)
 
+	def test_jefa_de_panama_no_aparece_en_guatemala(self):
+		"""Andrea tiene un Sales Person en Abito Fontabella, pero su Sales Person de jefa es de Panamá."""
+
+		def get_all(doctype, **kwargs):
+			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
+				return [frappe._dict(name=SP_JEFE_PA, employee="EMP-J", establecimiento=ABITO_PA)]
+			return {
+				"Sales Person": [
+					frappe._dict(name="Asesor Retail Marielos - UM", employee="EMP-M"),
+					frappe._dict(name="Asesor Retail Andrea - UM", employee="EMP-J"),
+				],
+				"Employee": [
+					frappe._dict(name="EMP-M", employee_name="Marielos", user_id="marielos@prueba.test"),
+					frappe._dict(name="EMP-J", employee_name="Andrea", user_id="andrea@prueba.test"),
+				],
+				"Has Role": [frappe._dict(parent="andrea@prueba.test", role="Jefe de Abito")],
+			}[doctype]
+
+		with patch("frappe.get_all", side_effect=get_all):
+			asesores = contexto.asesores_de_tienda(TABLERO, ABITO_GT)
+		self.assertEqual([a.nombre for a in asesores], ["Marielos"])
+
+	def test_los_motivos_no_dependen_del_permiso_de_lectura_del_catalogo(self):
+		"""Los asesores de Abito no pueden leer «Quotation Lost Reason»: el tablero igual debe abrir."""
+		from crm_dashboard_v3.crm_tableros.common import acciones
+
+		with (
+			patch("frappe.get_list", side_effect=frappe.PermissionError),
+			patch("frappe.get_all", return_value=["Precio", "Especificar motivo"]),
+		):
+			self.assertEqual(acciones.motivos_de_perdida_cotizacion(TABLERO.etapas), ["Precio"])
+
 	def test_meta_de_la_tienda_es_la_del_jefe_de_showroom(self):
 		with (
 			patch("frappe.get_all", return_value=[SP_JEFE_PA]) as get_all,
