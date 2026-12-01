@@ -30,6 +30,7 @@ Los requisitos de cada etapa se validan en el servidor al mover desde el tablero
 
 import frappe
 from frappe import _
+from frappe.utils import add_days, flt, getdate, nowdate
 
 from crm_dashboard_v3.crm_tableros.common import flujo, venta_pos
 from crm_dashboard_v3.crm_tableros.common.etapas import (
@@ -37,6 +38,7 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_FACTURA_POS,
 	etapa_efectiva,
 	faltantes,
+	fecha_cierre_de,
 	motivos_de,
 )
 from crm_dashboard_v3.crm_tableros.common.tableros import tablero_de_oportunidad
@@ -114,6 +116,8 @@ def validar_oportunidad(doc, method=None):
 	if not etapa:
 		# Sin etapa reconocible no se toca nada.
 		return
+	if etapa.activa:
+		_obligatorios_de_etapa_abierta(doc, cfg)
 
 	if etapa.probabilidad is not None:
 		doc.probability = etapa.probabilidad
@@ -126,6 +130,45 @@ def validar_oportunidad(doc, method=None):
 	elif not etapa.status and doc.status in ("Lost", "Converted"):
 		# Reabrir una perdida: vuelve a estar abierta.
 		doc.status = "Open"
+
+
+# Llamadas con las que una persona guarda la oportunidad desde su formulario.
+GUARDADO_DESDE_FORMULARIO = ("frappe.desk.form.save.savedocs", "frappe.model.workflow.apply_workflow")
+
+
+def _obligatorios_de_etapa_abierta(doc, cfg):
+	"""Fecha de cierre por defecto y monto obligatorio (si el tablero los configura).
+
+	La fecha se pone y no bloquea. El monto solo se exige cuando una persona guarda esta
+	oportunidad desde su formulario: los scripts del ERP que crean o guardan oportunidades
+	(API Gclik, Customer, Quotation, Sales Order, Integración de costos) no traen monto y
+	no deben fallar (docs/diseno_workflow_compartido.md).
+	"""
+	if cfg.dias_cierre_por_defecto and not fecha_cierre_de(doc, cfg):
+		doc.set(cfg.campos_fecha_cierre[0], add_days(getdate(nowdate()), cfg.dias_cierre_por_defecto))
+	if (
+		cfg.monto_obligatorio_en_formulario
+		and not any(flt(doc.get(campo)) > 0 for campo in cfg.campos_monto)
+		and guardado_desde_su_formulario(doc)
+	):
+		frappe.throw(
+			_("Escribe el monto estimado de la oportunidad: debe ser mayor que cero."),
+			title=_("Monto estimado"),
+		)
+
+
+def guardado_desde_su_formulario(doc) -> bool:
+	"""Una persona guarda este documento desde su formulario (no un script ni otro documento)."""
+	if frappe.form_dict.get("cmd") not in GUARDADO_DESDE_FORMULARIO:
+		return False
+	try:
+		enviado = frappe.parse_json(frappe.form_dict.get("doc") or "{}")
+	except ValueError:
+		return False
+	if not isinstance(enviado, dict) or enviado.get("doctype") != doc.doctype:
+		return False
+	# Al crearlo, el formulario manda un nombre temporal («new-opportunity-…»).
+	return doc.is_new() or enviado.get("name") == doc.name
 
 
 def _faltan_para_ganar(doc, cfg, etapa=None) -> list[str]:

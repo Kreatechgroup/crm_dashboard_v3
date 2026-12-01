@@ -1,4 +1,8 @@
-"""Migración de las oportunidades abiertas de un tablero a sus etapas nuevas (fase 1: Plus).
+"""Migración de las oportunidades abiertas de un tablero a sus etapas nuevas.
+
+Fase 1: CRM Proyectos (Plus). Fase 2: CRM Retail (Abito GT y PA). Cada corrida es de
+un solo tablero (``tablero="proyectos"`` o ``"retail"``) y la reversa solo toca las
+oportunidades de ese tablero.
 
 Reglas (docs/diseno_workflow_compartido.md, sección 7):
 
@@ -12,9 +16,11 @@ Escribe directo en la base (sin guardar documento por documento) para no dispara
 scripts ni notificaciones, y guarda los valores anteriores en los campos de respaldo.
 Nada corre en ``migrate``; se ejecuta a mano y primero en simulación:
 
-    bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_plus.simular
-    bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_plus.ejecutar --kwargs "{'confirmar': True}"
-    bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_plus.revertir --kwargs "{'confirmar': True}"
+    bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_tablero.simular --kwargs "{'tablero': 'retail'}"
+    bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_tablero.ejecutar --kwargs "{'tablero': 'retail', 'confirmar': True}"
+    bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_tablero.revertir --kwargs "{'tablero': 'retail', 'confirmar': True}"
+
+Sin ``tablero`` se usa ``proyectos`` (como en la fase 1).
 """
 
 from collections import Counter
@@ -35,9 +41,10 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	DatosRelacionados,
 	orden_vinculada,
 )
-from crm_dashboard_v3.crm_tableros.common.tableros import ConfigTablero, tablero
+from crm_dashboard_v3.crm_tableros.common.tableros import ConfigTablero
+from crm_dashboard_v3.crm_tableros.common.tableros import tablero as obtener_tablero
 
-TABLERO = "proyectos"
+TABLERO_POR_DEFECTO = "proyectos"
 VALOR_DESCARTADA = "Descartada"
 REVISAR = "revisar"
 
@@ -91,15 +98,18 @@ def cambio_para(row, t: ConfigTablero, tiene_orden: bool) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
+def _del_tablero(t: ConfigTablero) -> list:
+	return [
+		["establecimiento_lista", "in", list(t.establecimientos)],
+		["sales_model", "in", list(t.sales_models)],
+	]
+
+
 def _universo(t: ConfigTablero) -> list:
 	"""Oportunidades abiertas del tablero (todas las empresas de sus establecimientos)."""
 	return frappe.get_all(
 		"Opportunity",
-		filters=[
-			["establecimiento_lista", "in", list(t.establecimientos)],
-			["sales_model", "in", list(t.sales_models)],
-			["status", "not in", list(STATUS_CERRADOS)],
-		],
+		filters=_del_tablero(t) + [["status", "not in", list(STATUS_CERRADOS)]],
 		fields=["name", "status", "probability", "lost_reason", CAMPO_ETAPA, CAMPO_MIGRADA_EL, CAMPO_ORDEN_DE_VENTA],
 		order_by="name asc",
 	)
@@ -109,8 +119,7 @@ def _tiene_orden(row) -> bool:
 	return bool(DatosRelacionados(row.name).ordenes_de_venta or orden_vinculada(row))
 
 
-def plan(t: ConfigTablero | None = None) -> list[dict]:
-	t = t or tablero(TABLERO)
+def plan(t: ConfigTablero) -> list[dict]:
 	resultado = []
 	for row in _universo(t):
 		etapa = t.etapas.por_valor(row.get(CAMPO_ETAPA))
@@ -121,9 +130,25 @@ def plan(t: ConfigTablero | None = None) -> list[dict]:
 	return resultado
 
 
-def simular():
+def _cerradas_incoherentes(t: ConfigTablero) -> Counter:
+	"""Cerradas cuya etapa no coincide con su status (fuera del alcance: solo se reportan)."""
+	filas = frappe.get_all(
+		"Opportunity",
+		filters=_del_tablero(t) + [["status", "in", list(STATUS_CERRADOS)]],
+		fields=["status", CAMPO_ETAPA],
+	)
+	cuenta = Counter()
+	for f in filas:
+		etapa = t.etapas.por_valor(f.get(CAMPO_ETAPA))
+		esperada = t.etapas.por_status(f.status)
+		if esperada and etapa != esperada:
+			cuenta[(f.get(CAMPO_ETAPA), f.status)] += 1
+	return cuenta
+
+
+def simular(tablero: str = TABLERO_POR_DEFECTO):
 	"""Reporte de lo que haría ejecutar(), sin escribir nada."""
-	t = tablero(TABLERO)
+	t = _tablero(tablero)
 	cambios = plan(t)
 	revisar = [c for c in cambios if c["caso"] == REVISAR]
 	aplicar = [c for c in cambios if c["caso"] != REVISAR]
@@ -140,14 +165,19 @@ def simular():
 		print(f"AVISO: el workflow activo todavía no tiene estos estados: {faltan}. Primero workflow.instalar().")
 	if not frappe.db.exists("Lost Reason", t.etapas.motivo_descartada):
 		print(f"AVISO: no existe el motivo «{t.etapas.motivo_descartada}» en Lost Reason; ejecutar() lo crearía.")
+	cerradas = _cerradas_incoherentes(t)
+	if cerradas:
+		print(f"Cerradas con etapa que no coincide con su status (no se migran, solo informativo): {sum(cerradas.values())}")
+		for (etapa, status), n in cerradas.most_common():
+			print(f"  {n:>4}  {etapa!r} · status {status}")
 	print("Simulación: no se escribió nada.")
 
 
-def ejecutar(confirmar: bool = False):
+def ejecutar(tablero: str = TABLERO_POR_DEFECTO, confirmar: bool = False):
 	"""Aplica la migración. Exige confirmar=True y el workflow compartido instalado."""
 	if not confirmar:
 		frappe.throw("Primero revisa simular(). Para ejecutar, pasa confirmar=True.")
-	t = tablero(TABLERO)
+	t = _tablero(tablero)
 	faltan = [e.valor for e in t.etapas.etapas if not flujo.estado_existe(e.valor)]
 	if faltan:
 		frappe.throw(f"El workflow activo no tiene los estados {faltan}. Ejecuta antes workflow.instalar().")
@@ -176,16 +206,17 @@ def ejecutar(confirmar: bool = False):
 		frappe.db.set_value("Opportunity", c["name"], valores, update_modified=False)
 		aplicadas += 1
 	frappe.db.commit()
-	print(f"Migradas: {aplicadas}. Las que están a revisión no se tocaron (ver simular()).")
+	print(f"{t.titulo} · migradas: {aplicadas}. Las que están a revisión no se tocaron (ver simular()).")
 
 
-def revertir(confirmar: bool = False):
-	"""Restaura los valores guardados en el respaldo de las oportunidades migradas."""
+def revertir(tablero: str = TABLERO_POR_DEFECTO, confirmar: bool = False):
+	"""Restaura los valores guardados en el respaldo de las oportunidades migradas del tablero."""
 	if not confirmar:
 		frappe.throw("Para revertir, pasa confirmar=True.")
+	t = _tablero(tablero)
 	migradas = frappe.get_all(
 		"Opportunity",
-		filters={CAMPO_MIGRADA_EL: ["is", "set"]},
+		filters=_del_tablero(t) + [[CAMPO_MIGRADA_EL, "is", "set"]],
 		fields=["name", CAMPO_ETAPA_ANTERIOR, CAMPO_STATUS_ANTERIOR, CAMPO_PROBABILIDAD_ANTERIOR, CAMPO_MOTIVO_ANTERIOR],
 	)
 	for m in migradas:
@@ -206,4 +237,11 @@ def revertir(confirmar: bool = False):
 			update_modified=False,
 		)
 	frappe.db.commit()
-	print(f"Revertidas: {len(migradas)}.")
+	print(f"{t.titulo} · revertidas: {len(migradas)}.")
+
+
+def _tablero(clave: str) -> ConfigTablero:
+	try:
+		return obtener_tablero(clave)
+	except KeyError:
+		frappe.throw(f"Tablero desconocido: {clave!r}.")

@@ -23,7 +23,6 @@ from crm_dashboard_v3.crm_tableros.retail import dia
 from crm_dashboard_v3.crm_tableros.retail.config import (
 	CODIGO_PAIS_POR_EMPRESA,
 	DIAS_CANDIDATAS_VISITA,
-	DIAS_CIERRE_POR_DEFECTO,
 	DIGITOS_TELEFONO_LOCAL,
 	DIAS_PROXIMO_CONTACTO,
 	RETAIL,
@@ -415,7 +414,7 @@ def crear_oportunidad_de_visita(
 	if falta:
 		frappe.throw(_("Falta: {0}.").format(", ".join(falta)), title=_("Crear oportunidad"))
 	frappe.has_permission("Opportunity", "create", throw=True)
-	cierre = expected_closing or str(add_days(getdate(nowdate()), DIAS_CIERRE_POR_DEFECTO))
+	cierre = expected_closing or str(add_days(getdate(nowdate()), TABLERO.etapas.dias_cierre_por_defecto))
 	op = frappe.get_doc(
 		{
 			"doctype": "Opportunity",

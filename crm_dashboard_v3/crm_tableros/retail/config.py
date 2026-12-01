@@ -99,14 +99,15 @@ ETAPAS = ConfigModelo(
 	motivo_descartada="No calificó",
 	campos_monto=("opportunity_amount",),
 	campos_fecha_cierre=("expected_closing",),
+	# Especificación Retail §5: monto > 0 y expected_closing obligatorios, por defecto hoy + 14.
+	dias_cierre_por_defecto=14,
+	monto_obligatorio_en_formulario=True,
 )
 
 # Más de estos días sin contacto: la cotización sale de la lista y pasa a «Cerrar el ciclo».
 DIAS_ROJO_MAX = 14
 # «Contacté al cliente»: próximo contacto en estos días.
 DIAS_PROXIMO_CONTACTO = 3
-# Fecha esperada de cierre por defecto al crear la oportunidad: hoy + estos días.
-DIAS_CIERRE_POR_DEFECTO = 14
 # Visitas que pidieron cotización: oportunidades candidatas a vincular creadas entre el día
 # de la visita y estos días después.
 DIAS_CANDIDATAS_VISITA = 3

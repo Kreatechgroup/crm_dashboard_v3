@@ -71,6 +71,12 @@ class ConfigModelo:
 	# Orden de lectura del monto: el primero > 0 gana; si ninguno, la cotización más alta.
 	campos_monto: tuple[str, ...] = (CAMPO_PRESUPUESTO, "opportunity_amount")
 	campos_fecha_cierre: tuple[str, ...] = ("fecha_estimada_aprobacion", "expected_closing")
+	# Fecha esperada de cierre por defecto (hoy + estos días) en las oportunidades abiertas
+	# que no la tienen; se pone al guardar y nunca bloquea. None: no se pone.
+	dias_cierre_por_defecto: int | None = None
+	# Monto > 0 obligatorio en las etapas abiertas cuando una persona guarda la oportunidad
+	# desde su formulario (o la mueve con el workflow). Los scripts del ERP no se bloquean.
+	monto_obligatorio_en_formulario: bool = False
 
 	def etapa(self, clave: str | None) -> Etapa | None:
 		return next((e for e in self.etapas if e.clave == clave), None)

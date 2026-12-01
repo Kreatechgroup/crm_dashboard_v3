@@ -550,3 +550,137 @@ class TestPanelesRetail(FrappeTestCase):
 		local = api._contacto(frappe._dict(customer_name="ARTIS S.A.", contact_mobile="5516 9197", company="Umob S.A."))
 		self.assertFalse(local["consumidor_final"])
 		self.assertEqual(local["whatsapp"], "50255169197")
+
+
+class _OportunidadFalsa(frappe._dict):
+	"""Oportunidad en memoria para correr el hook validate sin escribir en la base."""
+
+	doctype = "Opportunity"
+
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self.flags = frappe._dict()
+
+	def set(self, campo, valor):
+		self[campo] = valor
+
+	def is_new(self):
+		return True
+
+	def get_doc_before_save(self):
+		return None
+
+
+def _guardado_desde(cmd, doctype="Opportunity", name="new-opportunity-abc"):
+	doc = frappe.as_json({"doctype": doctype, "name": name})
+	return patch.object(frappe.local, "form_dict", frappe._dict(cmd=cmd, doc=doc))
+
+
+FORMULARIO = "frappe.desk.form.save.savedocs"
+
+
+class TestValidacionesRetail(FrappeTestCase):
+	"""Especificación Retail §5: monto > 0, expected_closing (por defecto hoy + 14), motivo al
+	perder y etapa ↔ status. El hook nunca bloquea a los scripts del ERP."""
+
+	def _op(self, etapa="Cotizada", **campos):
+		base = {
+			"name": "OPTY-PRUEBA",
+			"sales_model": RETAIL,
+			"establecimiento_lista": ABITO_GT,
+			"embudo_state_v2": etapa,
+			"status": "Open",
+			"opportunity_amount": 0,
+			"expected_closing": None,
+		}
+		base.update(campos)
+		return _OportunidadFalsa(base)
+
+	def _validar(self, doc):
+		from crm_dashboard_v3.crm_tableros.common import eventos
+
+		eventos.validar_oportunidad(doc)
+		return doc
+
+	def test_cierre_por_defecto_hoy_mas_14_sin_bloquear(self):
+		with _guardado_desde("gclik"):
+			doc = self._validar(self._op())
+		self.assertEqual(getdate(doc.expected_closing), getdate(add_days(nowdate(), 14)))
+		self.assertEqual(doc.probability, 50)
+
+	def test_no_pisa_la_fecha_de_cierre_que_ya_tiene(self):
+		fecha = add_days(nowdate(), 40)
+		with _guardado_desde("gclik"):
+			doc = self._validar(self._op(expected_closing=fecha, opportunity_amount=500))
+		self.assertEqual(getdate(doc.expected_closing), getdate(fecha))
+
+	def test_monto_cero_desde_su_formulario_no_se_guarda(self):
+		for cmd in (FORMULARIO, "frappe.model.workflow.apply_workflow"):
+			with _guardado_desde(cmd), self.assertRaises(frappe.ValidationError):
+				self._validar(self._op())
+
+	def test_con_monto_desde_su_formulario_se_guarda(self):
+		with _guardado_desde(FORMULARIO):
+			doc = self._validar(self._op(opportunity_amount=1500))
+		self.assertTrue(doc.expected_closing)
+
+	def test_monto_cero_desde_un_script_o_desde_otro_documento_se_guarda(self):
+		for contexto in (_guardado_desde("gclik"), _guardado_desde(FORMULARIO, doctype="Quotation", name="QTN-1")):
+			with contexto:
+				self._validar(self._op())
+
+	def test_etapa_cerrada_no_exige_monto_ni_fecha(self):
+		with _guardado_desde(FORMULARIO):
+			doc = self._validar(self._op("Perdida", lost_reason="Precio"))
+		self.assertEqual(doc.status, "Lost")
+		self.assertFalse(doc.expected_closing)
+
+	def test_especificar_motivo_no_es_motivo_de_perdida(self):
+		with _guardado_desde("gclik"), self.assertRaises(frappe.ValidationError):
+			self._validar(self._op("Perdida", lost_reason="Especificar motivo"))
+
+	def test_perdida_pone_lost_y_cero_por_ciento(self):
+		with _guardado_desde("gclik"):
+			doc = self._validar(self._op("Perdida", lost_reason="Precio"))
+		self.assertEqual((doc.status, doc.probability), ("Lost", 0))
+
+	def test_proyectos_no_pone_fecha_ni_exige_monto_al_guardar(self):
+		from crm_dashboard_v3.crm_tableros.proyectos.config import TABLERO as PROYECTOS
+
+		with _guardado_desde(FORMULARIO):
+			doc = self._validar(
+				self._op("1 · Calificar", establecimiento_lista=PROYECTOS.establecimientos[0], sales_model="Proyectos")
+			)
+		self.assertFalse(doc.expected_closing)
+
+
+class TestMigracionRetail(FrappeTestCase):
+	"""Migración de las abiertas de Abito (fase 2), con las mismas reglas que la de Plus."""
+
+	def _cambio(self, valor, status="Open", lost_reason=None, tiene_orden=False):
+		from crm_dashboard_v3.crm_tableros.migracion import etapas_tablero
+
+		fila = frappe._dict(name="OPTY-1", status=status, probability=0, lost_reason=lost_reason, embudo_state_v2=valor)
+		return etapas_tablero.cambio_para(fila, TABLERO, tiene_orden)
+
+	def test_valores_viejos_pasan_a_cotizada_o_seguimiento(self):
+		for viejo, nuevo, prob in (
+			("Presentar cotización", "Cotizada", 50),
+			("Investigar al cliente", "Cotizada", 50),
+			("Dar seguimiento", "Seguimiento", 75),
+			("Negociar", "Seguimiento", 75),
+			("Llamar después", "Seguimiento", 75),
+		):
+			cambio = self._cambio(viejo, status="Quotation")
+			self.assertEqual(cambio["valores"]["embudo_state_v2"], nuevo, viejo)
+			self.assertEqual(cambio["valores"]["probability"], prob, viejo)
+
+	def test_ganada_abierta_con_orden_pasa_a_converted_y_sin_orden_a_revision(self):
+		from crm_dashboard_v3.crm_tableros.migracion import etapas_tablero
+
+		self.assertEqual(self._cambio("Ganada", "Quotation", tiene_orden=True)["valores"]["status"], "Converted")
+		self.assertEqual(self._cambio("Ganada", "Quotation")["caso"], etapas_tablero.REVISAR)
+
+	def test_descartada_pasa_a_perdida_con_no_califico(self):
+		valores = self._cambio("Descartada", "Quotation")["valores"]
+		self.assertEqual((valores["embudo_state_v2"], valores["status"], valores["lost_reason"]), ("Perdida", "Lost", "No calificó"))
