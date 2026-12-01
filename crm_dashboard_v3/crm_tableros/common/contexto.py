@@ -238,6 +238,12 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 			)
 			return ctx
 		todos = sps
+		otro = next((t.establecimientos_excluidos[s.establecimiento] for s in todos if s.establecimiento in t.establecimientos_excluidos), None)
+		if otro:
+			ctx.mensaje = _("{0} es para los asesores de {1}. Tú eres asesor de {2}: usa {3}.").format(
+				t.titulo, ", ".join(t.establecimientos), ", ".join(otro.establecimientos), otro.titulo
+			)
+			return ctx
 		sps = _del_tablero(t, todos)
 		if not sps:
 			ctx.mensaje = _mensaje_sin_sales_person(t, todos, empleados)
@@ -273,6 +279,20 @@ def usuarios_con_empleado_activo(usuarios) -> list[str]:
 		frappe.get_all("Employee", filters={"user_id": ["in", usuarios], "status": ACTIVO}, pluck="user_id")
 	)
 	return [u for u in usuarios if u in activos]
+
+
+def exigir_acceso(t: ConfigTablero, usuario: str | None = None):
+	"""Las acciones de un tablero (guardar, perder, renovar…) solo para quien puede abrirlo:
+	sus asesores y sus jefes. Así un asesor de otro tablero no actúa sobre este aunque el ERP
+	le dé permiso sobre el documento. Se revisa una vez por petición."""
+	usuario = usuario or frappe.session.user
+	revisados = frappe.flags.setdefault("crm_tableros_acceso", set())
+	if (t.clave, usuario) in revisados:
+		return
+	ctx = obtener(t, usuario=usuario)
+	if ctx.mensaje:
+		frappe.throw(ctx.mensaje, frappe.PermissionError, title=_("Sin acceso a {0}").format(t.titulo))
+	revisados.add((t.clave, usuario))
 
 
 def es_jefe(t: ConfigTablero, usuario: str) -> bool:
@@ -354,6 +374,12 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	jefes = {r.parent for r in roles} - globales
 	excluidos = globales if t.jefes_con_ventas_propias else globales | jefes
 	otros = _otros_sales_persons([e.name for e in empleados], establecimiento)
+	# Asesores de otro tablero (p. ej. Plus en CRM Retail) no son de esta tienda.
+	de_otro_tablero = {
+		e.user_id
+		for e in empleados
+		if any(s["employee"] == e.name and s["establecimiento"] in t.establecimientos_excluidos for s in otros)
+	}
 	# «User» de los Sales Person de cada asesor, solo si ese usuario tiene un empleado activo.
 	extra = {}
 	for s in sps:
@@ -374,7 +400,7 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	de_otra_tienda = {
 		e.user_id for e in empleados if e.name in tiendas_de_jefe and establecimiento not in tiendas_de_jefe[e.name]
 	}
-	excluidos = excluidos | (de_otra_tienda & jefes)
+	excluidos = excluidos | (de_otra_tienda & jefes) | (de_otro_tablero - globales - jefes)
 	asesores = [
 		Asesor(
 			e.name,

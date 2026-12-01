@@ -55,6 +55,16 @@ class ConfigTablero:
 	# Solo cuentan como asesores los empleados cuyo puesto (Employee.designation) empieza
 	# con alguno de estos textos. Vacío = cualquier puesto. Los jefes globales no se filtran.
 	puestos_asesor: tuple[str, ...] = ()
+	# Claves de otros tableros cuyos asesores no usan este, aunque tengan Sales Person aquí
+	# (p. ej. los de Plus tienen uno en Abito Fontabella por el árbol de comisiones, pero su
+	# parte Retail ya está en CRM Proyectos). Se reconocen por tener un Sales Person activo
+	# en un establecimiento de ese tablero. Los jefes (por rol) no se excluyen.
+	excluir_asesores_de: tuple[str, ...] = ()
+
+	@property
+	def establecimientos_excluidos(self) -> dict[str, "ConfigTablero"]:
+		"""Establecimiento -> tablero de los asesores que no usan este."""
+		return {e: otro for otro in map(tablero, self.excluir_asesores_de) for e in otro.establecimientos}
 
 	def incluye(self, sales_model: str | None, establecimiento: str | None) -> bool:
 		return sales_model in self.sales_models and establecimiento in self.establecimientos

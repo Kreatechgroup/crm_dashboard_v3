@@ -25,7 +25,7 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	tasa_de,
 	texto_paso_de_actividad,
 )
-from crm_dashboard_v3.crm_tableros.common import consultas, flujo, venta_pos
+from crm_dashboard_v3.crm_tableros.common import consultas, contexto, flujo, venta_pos
 from crm_dashboard_v3.crm_tableros.common.eventos import FLAG_TABLERO
 from crm_dashboard_v3.crm_tableros.common.tableros import ConfigTablero, tablero_de_oportunidad
 
@@ -51,6 +51,7 @@ def motivos_de_perdida_cotizacion(cfg: ConfigModelo) -> list[str]:
 
 
 def oportunidad_del_tablero(nombre: str, t: ConfigTablero, permiso: str = "read"):
+	contexto.exigir_acceso(t)
 	doc = frappe.get_doc("Opportunity", nombre)
 	doc.check_permission(permiso)
 	if tablero_de_oportunidad(doc) != t:
@@ -150,6 +151,7 @@ def _cotizacion_del_tablero(nombre: str, t: ConfigTablero, sin_oportunidad: bool
 	``sin_oportunidad``: también acepta una cotización sin oportunidad (en Retail hay
 	cotizaciones sueltas); entonces pertenece al tablero por su modelo de venta.
 	"""
+	contexto.exigir_acceso(t)
 	cotizacion = frappe.get_doc("Quotation", nombre)
 	cotizacion.check_permission("read")
 	if cotizacion.docstatus != 1:

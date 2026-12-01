@@ -103,6 +103,7 @@ def _verificar(doc, permiso: str, *otros_usuarios: str | None):
 
 def _cotizacion(nombre: str, permiso: str = "read"):
 	"""Cotización del tablero: de una oportunidad Retail de Abito o, si no tiene, de modelo Retail."""
+	contexto.exigir_acceso(TABLERO)
 	q = frappe.get_doc("Quotation", nombre)
 	_verificar(q, permiso)
 	if q.get("opportunity"):
@@ -371,6 +372,7 @@ def eliminar_borrador(cotizacion: str):
 
 
 def _visita(nombre: str):
+	contexto.exigir_acceso(TABLERO)
 	visita = frappe.get_doc("Visit Log", nombre)
 	visita.check_permission("write")
 	if visita.docstatus != 1:

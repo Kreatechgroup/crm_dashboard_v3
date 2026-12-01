@@ -684,3 +684,77 @@ class TestMigracionRetail(FrappeTestCase):
 	def test_descartada_pasa_a_perdida_con_no_califico(self):
 		valores = self._cambio("Descartada", "Quotation")["valores"]
 		self.assertEqual((valores["embudo_state_v2"], valores["status"], valores["lost_reason"]), ("Perdida", "Lost", "No calificó"))
+
+
+PLUS = "Plus Fontabella Importado"
+
+
+class TestAccesoPorTablero(FrappeTestCase):
+	"""Los asesores de Plus no usan CRM Retail (su parte Retail está en CRM Proyectos) y los de
+	Abito no usan CRM Proyectos, aunque los roles del ERP se crucen."""
+
+	def _obtener(self, t, sps, usuario="asesor@prueba.test"):
+		empleados = [frappe._dict(name="EMP-A", employee_name="Asesor", status="Active", designation="Asesor de Ventas Retail")]
+		with (
+			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
+			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
+			patch.object(contexto, "es_jefe", return_value=False),
+			patch("frappe.get_cached_value", return_value="GTQ"),
+		):
+			return contexto.obtener(t, usuario=usuario)
+
+	def test_asesor_de_plus_no_entra_a_crm_retail(self):
+		"""Jimena tiene un Sales Person en Abito Fontabella (árbol de comisiones), pero es de Plus."""
+		sps = [
+			frappe._dict(name="Asesor Retail Jimena Celis - UM", company="Umob S.A.", establecimiento=PLUS),
+			frappe._dict(name="Asesor Retail Jimena Celis (Árbol de Comisiones Abito) - UM", company="Umob S.A.", establecimiento=ABITO_GT),
+		]
+		ctx = self._obtener(TABLERO, sps)
+		self.assertIn("CRM Proyectos", ctx.mensaje)
+		self.assertEqual(ctx.sales_persons, {})
+
+	def test_asesor_de_abito_no_entra_a_crm_proyectos(self):
+		from crm_dashboard_v3.crm_tableros.proyectos.config import TABLERO as PROYECTOS
+
+		sps = [frappe._dict(name="Asesor Retail Marielos - UM", company="Umob S.A.", establecimiento=ABITO_GT)]
+		ctx = self._obtener(PROYECTOS, sps)
+		self.assertIn(PLUS, ctx.mensaje)
+		self.assertEqual(ctx.sales_persons, {})
+
+	def test_asesor_de_abito_si_entra_a_crm_retail(self):
+		sps = [frappe._dict(name="Asesor Retail Marielos - UM", company="Umob S.A.", establecimiento=ABITO_GT)]
+		ctx = self._obtener(TABLERO, sps)
+		self.assertIsNone(ctx.mensaje)
+		self.assertEqual(list(ctx.sales_persons), ["Asesor Retail Marielos - UM"])
+
+	def test_asesor_de_plus_no_aparece_en_la_tienda_de_abito(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
+				return [frappe._dict(name="Asesor Retail Jimena Celis - UM", employee="EMP-P", establecimiento=PLUS)]
+			return {
+				"Sales Person": [
+					frappe._dict(name="Asesor Retail Marielos - UM", employee="EMP-M"),
+					frappe._dict(name="Asesor Retail Jimena (Árbol de Comisiones Abito) - UM", employee="EMP-P"),
+				],
+				"Employee": [
+					frappe._dict(name="EMP-M", employee_name="Marielos", user_id="marielos@prueba.test", designation="Asesor de Ventas Retail"),
+					frappe._dict(name="EMP-P", employee_name="Jimena", user_id="jimena@prueba.test", designation="Asesor de Ventas Retail"),
+				],
+				"Has Role": [],
+			}[doctype]
+
+		with patch("frappe.get_all", side_effect=get_all):
+			asesores = contexto.asesores_de_tienda(TABLERO, ABITO_GT)
+		self.assertEqual([a.nombre for a in asesores], ["Marielos"])
+
+	def test_las_acciones_exigen_poder_abrir_el_tablero(self):
+		frappe.flags.pop("crm_tableros_acceso", None)
+		sin_acceso = MagicMock(mensaje="CRM Retail es para los asesores de Abito.")
+		with patch.object(contexto, "obtener", return_value=sin_acceso), self.assertRaises(frappe.PermissionError):
+			contexto.exigir_acceso(TABLERO, usuario="jimena@prueba.test")
+		con_acceso = MagicMock(mensaje=None)
+		with patch.object(contexto, "obtener", return_value=con_acceso) as obtener:
+			contexto.exigir_acceso(TABLERO, usuario="marielos@prueba.test")
+			contexto.exigir_acceso(TABLERO, usuario="marielos@prueba.test")
+		self.assertEqual(obtener.call_count, 1)  # una vez por petición
+		frappe.flags.pop("crm_tableros_acceso", None)

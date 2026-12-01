@@ -135,6 +135,8 @@ TABLERO = ConfigTablero(
 	# Asesores de venta («Asesor de Ventas Retail», «Asesor Retail Panamá») y jefes de
 	# showroom. Otros puestos con Sales Person o rol de asesor (p. ej. logística) no cuentan.
 	puestos_asesor=("Asesor", "Jefe de Showroom"),
+	# Los asesores de Plus no usan CRM Retail: su parte Retail ya está en CRM Proyectos.
+	excluir_asesores_de=("proyectos",),
 	etapas=ETAPAS,
 	tipo_meta="Monto de VENTA (Sales Invoice)",
 	texto_sales_person_por_modelo=(),
