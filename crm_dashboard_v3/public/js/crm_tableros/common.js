@@ -41,6 +41,9 @@ crm_tableros.confirmar = (mensaje, etiqueta, accion) => {
 };
 
 // Cada número del tablero abre la lista de ERPNext con los registros que lo forman.
+// Contador para los id de las burbujas de ayuda (aria-describedby).
+crm_tableros.ayudas = 0;
+
 crm_tableros.abrir_lista = (doctype, nombres) => {
 	if (!nombres || !nombres.length) {
 		frappe.show_alert({ message: __("No hay registros que mostrar."), indicator: "orange" });
@@ -260,12 +263,19 @@ crm_tableros.TableroBase = class TableroBase {
 		const meses = (d.meses || [])
 			.map((m) => `<option value="${this.e(m.valor)}" ${m.valor === d.mes ? "selected" : ""}>${this.e(m.etiqueta)}</option>`)
 			.join("");
-		const tiendas =
-			d.es_jefe && d.establecimientos && d.establecimientos.length > 1
-				? `<label class="crm-campo-inline">${__("Tienda")}
-						<select class="crm-select" data-cambio="establecimiento">${d.pedir_establecimiento ? `<option value="">${__("Elegir…")}</option>` : ""}${this.tiendas()
-							.map((x) => `<option value="${this.e(x.valor)}" ${x.valor === d.establecimiento ? "selected" : ""}>${this.e(x.nombre)}</option>`)
-							.join("")}</select></label>`
+		// País (cada tienda del tablero es de un país): botones, distintos del selector de mes.
+		// Mientras se pide elegir, la pantalla central ya ofrece los países.
+		const paises =
+			d.es_jefe && d.establecimientos && d.establecimientos.length > 1 && !d.pedir_establecimiento
+				? `<div role="group" aria-label="${__("País")}" class="crm-pais">
+						<span class="crm-pais-label">${__("País")}</span>
+						${this.tiendas()
+							.map(
+								(x) => `<button type="button" class="crm-pais-opcion" aria-pressed="${x.valor === d.establecimiento}"
+									data-accion="elegir-tienda" data-valor="${this.e(x.valor)}" title="${this.e(x.nombre)}">${this.e(x.pais || x.nombre)}</button>`
+							)
+							.join("")}
+					</div>`
 				: "";
 		return `
 			<div class="crm-encabezado">
@@ -274,7 +284,7 @@ crm_tableros.TableroBase = class TableroBase {
 					<p>${this.e(this.subtitulo())}</p>
 				</div>
 				<div class="crm-encabezado-filtros">
-					${tiendas}
+					${paises}
 					<label class="crm-campo-inline">${__("Mes")}<select class="crm-select" data-cambio="mes">${meses}</select></label>
 				</div>
 			</div>`;
@@ -298,11 +308,20 @@ crm_tableros.TableroBase = class TableroBase {
 			)
 			.join("");
 		return `
-			<section class="crm-card crm-elegir-tienda" aria-label="${__("Elegir tienda")}">
-				<h2>${__("¿Qué tienda quieres ver?")}</h2>
-				<p class="crm-sub">${__("Después puedes cambiar de tienda con el selector «Tienda» o enfocarte en un asesor.")}</p>
+			<section class="crm-card crm-elegir-tienda" aria-label="${__("Elegir país")}">
+				<h2>${__("¿Qué país quieres ver?")}</h2>
+				<p class="crm-sub">${__("Después puedes cambiar de país arriba, en «País», o enfocarte en un asesor.")}</p>
 				<div class="crm-tienda-opciones">${botones}</div>
 			</section>`;
+	}
+
+	// Explicación de cómo funciona un apartado: un «i» junto al título. Se muestra al pasar el
+	// cursor por el título o el «i», o al enfocarlo con el teclado o tocarlo en el celular.
+	ayuda(texto) {
+		const id = `crm-ayuda-${++crm_tableros.ayudas}`;
+		return `<button type="button" class="crm-ayuda" aria-label="${__("Cómo funciona")}" aria-describedby="${id}"><span aria-hidden="true">i</span><span class="crm-ayuda-burbuja" role="tooltip" id="${id}" aria-hidden="true">${this.e(
+			texto
+		)}</span></button>`;
 	}
 
 	subtitulo() {
@@ -360,10 +379,6 @@ crm_tableros.TableroBase = class TableroBase {
 			const valor = $t.val();
 			if (clave === "mes") {
 				this.estado.mes = valor || null;
-				this.al_cambiar_alcance();
-				this.cargar();
-			} else if (clave === "establecimiento") {
-				Object.assign(this.estado, { establecimiento: valor || null, asesor: null });
 				this.al_cambiar_alcance();
 				this.cargar();
 			} else {
@@ -473,8 +488,7 @@ crm_tableros.VistasDelMes = (Base) =>
 					.join("");
 				return `
 					<div class="crm-grafica">
-						<div class="crm-grafica-tit">${this.e(titulo)}</div>
-						<div class="crm-grafica-sub">${this.e(sub)}</div>
+						<div class="crm-grafica-tit crm-con-ayuda">${this.e(titulo)}${this.ayuda(sub)}</div>
 						${con_leyenda ? leyenda : ""}
 						<div class="crm-barras">${cols}</div>
 						<div class="crm-meses">${h.meses.map((m) => `<div>${this.e(m.etiqueta)}</div>`).join("")}</div>
@@ -499,15 +513,17 @@ crm_tableros.VistasDelMes = (Base) =>
 							<p class="crm-historico-sub">${this.e(
 								__("{0} · creadas en {1} (al {2}) · {3}", [quien, this.mes_en_texto(), corte, crm_tableros.plural(actual.total, __("oportunidad"), __("oportunidades"))])
 							)}</p>
-							<p class="crm-nota">${__("Tasa de cierre de los últimos {0} meses:", [h.meses.length])} <strong>${
+							<p class="crm-nota crm-con-ayuda">${__("Tasa de cierre de los últimos {0} meses:", [h.meses.length])} <strong>${
 				h.tasa_cierre == null ? "—" : this.e(h.tasa_cierre + "%")
-			}</strong> ${__("(ganadas ÷ ganadas + perdidas)")}</p>
+			}</strong>${this.ayuda(__("Ganadas ÷ (ganadas + perdidas) de las oportunidades creadas en esos meses."))}</p>
 							<div class="crm-barra-estados" role="img" aria-label="${this.e(segmentos.map((s) => s.titulo + " " + s.n).join(", "))}">${barra}</div>
 							<div class="crm-estados-lista">${lista}</div>
 						</div>
 						<div class="crm-graficas-col">
-							<h2>${this.e(__("Histórico · últimos {0} meses · {1}", [h.meses.length, this.texto_modelos()]))}</h2>
-							<p class="crm-historico-sub">${this.e(__("Calculado para {0} · el mes en curso va al {1} · toca una barra para ver sus registros", [quien, corte]))}</p>
+							<h2 class="crm-con-ayuda">${this.e(__("Histórico · últimos {0} meses · {1}", [h.meses.length, this.texto_modelos()]))}${this.ayuda(
+								__("Toca una barra para ver sus registros en ERPNext. El mes en curso va hasta la fecha de corte.")
+							)}</h2>
+							<p class="crm-historico-sub">${this.e(__("Calculado para {0} · el mes en curso va al {1}", [quien, corte]))}</p>
 							<div class="crm-graficas">
 								${grafica(__("Oportunidades creadas"), __("por mes, según su estado actual"), totales, apiladas, "nombres_oportunidades", "Opportunity", String, true)}
 								${grafica(
@@ -555,16 +571,16 @@ crm_tableros.VistasDelMes = (Base) =>
 			if (!c || c.mensaje) return "";
 			const modos = [["", this.texto_modelos()]].concat(c.modelos.map((m) => [m, __("Solo {0}", [m])]));
 			const nota = c.vista_tienda
-				? `<strong>${__("Toda la tienda")}</strong> ${__(
-						"suma a todos los asesores: toca un monto subrayado para ver sus documentos (cada uno dice de qué asesor es). Debajo, el resumen de cada asesor; «Ver como lo ve…» abre su consolidado tal como lo ve el asesor. Montos sin IVA."
-				  )}`
-				: `<strong>${__("Toca un monto subrayado")}</strong> ${__(
-						"para ver sus documentos vinculados. Facturado = facturas del mes atribuidas por la tabla Comisiones Asesor de su orden de venta (o creadas por el asesor sin orden), no por el Sales Team. Montos sin IVA."
-				  )}`;
+				? __(
+						"Toda la tienda suma a todos los asesores: toca un monto subrayado para ver sus documentos (cada uno dice de qué asesor es). Debajo, el resumen de cada asesor; «Ver como lo ve…» abre su consolidado tal como lo ve el asesor. Montos sin IVA."
+				  )
+				: __(
+						"Toca un monto subrayado para ver sus documentos vinculados. Facturado = facturas del mes atribuidas por la tabla Comisiones Asesor de su orden de venta (o creadas por el asesor sin orden), no por el Sales Team. Montos sin IVA."
+				  );
 			return `
 				<div class="crm-cons-cab">
 					<div>
-						<h2>${__("Consolidado por asesor")}</h2>
+						<h2 class="crm-con-ayuda">${__("Consolidado por asesor")}${this.ayuda(nota)}</h2>
 						<p class="crm-sub crm-sub-pegado">${this.e(
 							this.un_modelo()
 								? __("{0} · ventas {1} de cada asesor", [this.subtitulo_mes(), this.texto_modelos()])
@@ -579,7 +595,6 @@ crm_tableros.VistasDelMes = (Base) =>
 						)
 						.join("")}</div>
 				</div>
-				<p class="crm-nota">${nota}</p>
 				${c.vista_tienda ? this.html_cons_tienda() : `<div class="crm-cons-tarjetas">${c.tarjetas.map((t, i) => this.html_tarjeta_cons(t, i)).join("")}</div>
 				${this.estado.det ? this.html_documentos() : ""}`}`;
 		}
@@ -745,10 +760,11 @@ crm_tableros.VistasDelMes = (Base) =>
 			}
 			return `
 				<div class="crm-cons-seccion">
-					<div class="crm-cons-seccion-tit">${this.e(__("Operación de comisión · {0}", [mes]))}</div>
-					<p class="crm-nota crm-mt-4">${__("Por cada factura:")} <strong>${__("cantidad pagada × commission_rate del Sales Person ÷ 100")}</strong>. ${__(
-				"Cantidad pagada = net_total × (grand_total − outstanding_amount) ÷ grand_total, para quitar el IVA del saldo pendiente. La factura se atribuye al asesor por la tabla"
-			)} <strong>${__("Comisiones Asesor")}</strong> ${__("de su orden de venta, no por el Sales Team de la factura.")}</p>
+					<div class="crm-cons-seccion-tit crm-con-ayuda">${this.e(__("Operación de comisión · {0}", [mes]))}${this.ayuda(
+						__(
+							"Por cada factura: cantidad pagada × commission_rate del Sales Person ÷ 100. Cantidad pagada = net_total × (grand_total − outstanding_amount) ÷ grand_total, para quitar el IVA del saldo pendiente. La factura se atribuye al asesor por la tabla Comisiones Asesor de su orden de venta, no por el Sales Team de la factura."
+						)
+					)}</div>
 					${resumen}
 					${detalle}
 				</div>`;

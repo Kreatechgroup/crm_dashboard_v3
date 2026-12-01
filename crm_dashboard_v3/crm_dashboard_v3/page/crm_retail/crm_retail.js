@@ -112,7 +112,7 @@ class TableroRetail extends BaseRetail {
 
 	html_contenido() {
 		const vistas = [
-			["dia", this.datos.es_jefe && !this.datos.asesor ? __("Tienda") : __("Mi día")],
+			["dia", this.datos.es_jefe && !this.datos.asesor ? __("País") : __("Mi día")],
 			["consolidado", __("Consolidado por asesor")],
 		]
 			.map(
@@ -204,7 +204,7 @@ class TableroRetail extends BaseRetail {
 		const avance = con_meta ? Math.min(100, k.porcentaje) : 0;
 		const tono = k.estado.clave || "gris";
 		const pie_meta = con_meta
-			? __("{0}% · la línea negra es el ritmo esperado hoy ({1}%)", [k.porcentaje, k.ritmo])
+			? __("{0}% · ritmo esperado hoy {1}%", [k.porcentaje, k.ritmo])
 			: __("Ventas propias del jefe de tienda; la meta está en la tienda.");
 		const proy_titulo = !tienda && propio ? __("Si sigo así cierro en") : __("Al ritmo actual cierra en");
 		const proy_valor = con_meta ? `${k.proyeccion_porcentaje}%` : this.dinero(k.proyeccion);
@@ -220,7 +220,6 @@ class TableroRetail extends BaseRetail {
 		const titulo_embudo = tienda ? __("Embudo de la tienda") : propio ? __("Mi embudo del mes") : __("Embudo del mes");
 		const titulo_cierre = tienda ? __("Cierre de la tienda") : propio ? __("Mi cierre") : __("Cierre");
 		const nota_cierre = [
-			__("compras ÷ visitas"),
 			!tienda && k.cierre_tienda != null ? __("tienda: {0}%", [k.cierre_tienda]) : "",
 			__("referencia industria: {0}–{1}%", k.cierre_industria),
 		]
@@ -228,7 +227,9 @@ class TableroRetail extends BaseRetail {
 			.join(" · ");
 		return `
 			<div class="crm-card crm-kpi-meta crm-kpi-ritmo-${this.e(tono)}">
-				<div class="crm-ret-kpi-cab"><span class="crm-kpi-titulo">${this.e(titulo_meta)}</span>${this.tag_estado(k.estado)}</div>
+				<div class="crm-ret-kpi-cab"><span class="crm-kpi-titulo crm-con-ayuda">${this.e(titulo_meta)}${
+					con_meta ? this.ayuda(__("La línea negra de la barra es el ritmo esperado hoy: lo que debería llevarse facturado a esta fecha para cumplir la meta.")) : ""
+				}</span>${this.tag_estado(k.estado)}</div>
 				<div class="crm-kpi-fila">
 					${this.num_erp(this.dinero(k.facturado), "Sales Invoice", "facturado", __("Ver las facturas del mes"), "crm-kpi-valor")}
 					<span class="crm-kpi-de">${__("de")} ${this.e(con_meta ? this.dinero(k.meta) : __("sin meta individual"))}</span>
@@ -253,7 +254,7 @@ class TableroRetail extends BaseRetail {
 				</div>
 			</div>
 			<div class="crm-card crm-ret-kpi-cierre">
-				<div class="crm-kpi-titulo">${this.e(titulo_cierre)}</div>
+				<div class="crm-kpi-titulo crm-con-ayuda">${this.e(titulo_cierre)}${this.ayuda(__("Cierre = compras ÷ visitas del mes."))}</div>
 				${k.cierre == null ? `<div class="crm-kpi-valor">—</div>` : this.num_erp(k.cierre + "%", "Visit Log", "compraron", __("Ver las visitas con compra"), "crm-kpi-valor")}
 				<div class="crm-kpi-pie">${this.e(nota_cierre)}</div>
 			</div>`;
@@ -299,8 +300,11 @@ class TableroRetail extends BaseRetail {
 			)
 			.join("");
 		return `
-			<div class="crm-card-titulo"><h2>${__("Resumen por asesor")}</h2><span class="crm-sub">${__("Toca un nombre o un conteo para ver solo lo de ese asesor")}</span></div>
-			<p class="crm-nota">${__("Lista de hoy = cotizaciones vigentes por atender (rojas = 8 a 14 días sin contacto). Vencidas y borradores = lo que está en «Cerrar el ciclo».")}</p>
+			<div class="crm-card-titulo"><h2 class="crm-con-ayuda">${__("Resumen por asesor")}${this.ayuda(
+				__(
+					"Toca un nombre o un conteo para ver solo lo de ese asesor. Lista de hoy = cotizaciones vigentes por atender (rojas = 8 a 14 días sin contacto). Vencidas y borradores = lo que está en «Cerrar el ciclo»."
+				)
+			)}</h2></div>
 			<div class="crm-scroll">
 				<table class="crm-tabla crm-tabla-resumen">
 					<thead><tr>
@@ -354,9 +358,7 @@ class TableroRetail extends BaseRetail {
 					.join("")
 			: `<tr><td colspan="6" class="crm-sub">${__("Sin cotizaciones por atender con este filtro.")}</td></tr>`;
 		return `
-			<div class="crm-card-titulo"><h2>${this.e(titulo)}</h2></div>
-			<div role="group" aria-label="${__("Filtrar por semáforo")}" class="crm-ret-filtros">${filtros}</div>
-			<p class="crm-nota">${this.e(
+			<div class="crm-card-titulo"><h2 class="crm-con-ayuda">${this.e(titulo)}${this.ayuda(
 				__("Semáforo (días desde el último contacto): Verde 0 a {0} · Amarillo {1} a {2} · Rojo {3} a {4} · con más de {4} días pasa a «Cerrar el ciclo».", [
 					s.verde,
 					s.verde + 1,
@@ -364,7 +366,8 @@ class TableroRetail extends BaseRetail {
 					s.amarillo + 1,
 					s.rojo,
 				])
-			)}</p>
+			)}</h2></div>
+			<div role="group" aria-label="${__("Filtrar por semáforo")}" class="crm-ret-filtros">${filtros}</div>
 			<div class="crm-scroll">
 				<table class="crm-tabla crm-ret-tabla-lista">
 					<thead><tr><th>${__("Semáforo")}</th><th class="crm-izq">${__("Cliente")}</th><th>${__("Cotización")}</th><th class="crm-der">${__("Monto")}</th>
@@ -432,10 +435,9 @@ class TableroRetail extends BaseRetail {
 				  )}</button>`
 				: "";
 		return `
-			<div class="crm-card-titulo"><h2>${__("Visitas con cotización sin oportunidad")}</h2></div>
-			<p class="crm-nota">${this.e(
+			<div class="crm-card-titulo"><h2 class="crm-con-ayuda">${__("Visitas con cotización sin oportunidad")}${this.ayuda(
 				this.individual() ? __("Un clic crea la oportunidad Retail ligada a la visita.") : __("De todos los asesores. Un clic crea la oportunidad Retail ligada a la visita.")
-			)}</p>
+			)}</h2></div>
 			${v.length ? filas + mas : `<p class="crm-sub">${__("Todas las visitas que pidieron cotización ya tienen oportunidad.")}</p>`}`;
 	}
 
@@ -688,8 +690,9 @@ class TableroRetail extends BaseRetail {
 		if (!this.ciclo) return `${this.html_cerrar()}<h2>${this.e(titulos[clave])}</h2>${this.html_cargando()}`;
 		return `
 			${this.html_cerrar()}
-			<h2>${this.e(titulos[clave])} <span class="crm-sub">(${this.ciclo.length} · ${this.e(this.dinero(this.ciclo.reduce((t, q) => t + q.monto, 0)))})</span></h2>
-			<p class="crm-nota">${this.e(ayuda[clave])}</p>
+			<h2 class="crm-con-ayuda">${this.e(titulos[clave])} <span class="crm-sub">(${this.ciclo.length} · ${this.e(
+				this.dinero(this.ciclo.reduce((t, q) => t + q.monto, 0))
+			)})</span>${this.ayuda(ayuda[clave])}</h2>
 			${this.html_filtros_ciclo(clave)}
 			<div class="crm-ret-ciclo-filas">${this.html_filas_ciclo(clave)}</div>`;
 	}

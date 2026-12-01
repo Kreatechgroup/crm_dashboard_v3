@@ -268,11 +268,14 @@
 	.crm-encabezado-filtros { margin-left: 0; }
 }
 
-/* Elegir tienda (jefe global de un tablero con varias tiendas, p. ej. CRM Retail). */
+/* Elegir país (jefe global de un tablero con varias tiendas, p. ej. CRM Retail): al centro. */
 .crm-elegir-tienda {
 	padding: var(--crm-esp-6);
 	max-width: 640px;
+	margin: 8vh auto 0;
+	text-align: center;
 }
+.crm-elegir-tienda h2 { margin: 0 0 var(--crm-esp-2); font-size: 20px; }
 .crm-tienda-opciones {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -282,8 +285,9 @@
 .crm-tienda-opcion {
 	display: flex;
 	flex-direction: column;
+	align-items: center;
 	gap: var(--crm-esp-1);
-	text-align: left;
+	text-align: center;
 	min-height: 64px;
 	padding: var(--crm-esp-3) var(--crm-esp-4);
 	border: 1px solid var(--crm-borde);
@@ -300,6 +304,83 @@
 	color: var(--crm-muted);
 	font-size: var(--crm-fs-md);
 }
+
+/* País en el encabezado: botones segmentados en azul, para distinguirlo del selector de mes. */
+.crm-pais {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 3px;
+	border: 1px solid var(--crm-retail-tx);
+	border-radius: var(--crm-radio-pill);
+	background: var(--crm-azul-bg);
+}
+.crm-pais-label {
+	padding: 0 var(--crm-esp-2) 0 var(--crm-esp-3);
+	font-size: var(--crm-fs-xs);
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--crm-retail-tx);
+}
+.crm-pais-opcion {
+	min-height: 32px;
+	padding: 0 var(--crm-esp-4);
+	border: 0;
+	border-radius: var(--crm-radio-pill);
+	background: transparent;
+	color: var(--crm-texto-2);
+	font-size: var(--crm-fs-md);
+	font-weight: 600;
+	cursor: pointer;
+}
+.crm-pais-opcion:hover { color: var(--crm-retail-tx); }
+.crm-pais-opcion[aria-pressed="true"] { background: var(--crm-retail-tx); color: var(--crm-card); }
+
+/* Ayuda «i»: la explicación de un apartado aparece al pasar el cursor por su título o por el
+   «i», o al enfocarlo (teclado) o tocarlo (celular). */
+.crm-con-ayuda { position: relative; cursor: help; }
+.crm-ayuda {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	margin-left: 6px;
+	padding: 0;
+	vertical-align: middle;
+	border: 1px solid var(--crm-borde);
+	border-radius: 50%;
+	background: var(--crm-card);
+	color: var(--crm-muted);
+	font: italic 700 11px/1 Georgia, serif;
+	cursor: help;
+}
+.crm-ayuda:hover,
+.crm-ayuda:focus-visible { border-color: var(--crm-acento); color: var(--crm-acento); }
+.crm-ayuda-burbuja {
+	display: none;
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 1040;
+	width: max-content;
+	max-width: min(320px, 75vw);
+	padding: var(--crm-esp-2) var(--crm-esp-3);
+	border-radius: var(--crm-radio-md);
+	background: var(--crm-texto);
+	color: var(--crm-card);
+	font: normal 400 12px/1.5 var(--font-stack, system-ui, sans-serif);
+	letter-spacing: normal;
+	text-align: left;
+	text-transform: none;
+	white-space: normal;
+	box-shadow: 0 6px 20px rgba(15, 23, 42, 0.22);
+	pointer-events: none;
+}
+.crm-con-ayuda:hover .crm-ayuda-burbuja,
+.crm-ayuda:hover .crm-ayuda-burbuja,
+.crm-ayuda:focus .crm-ayuda-burbuja { display: block; }
 
 /* ======================================================================
    Componentes de los tableros (vienen de CRM Proyectos y los usa también CRM Retail):
@@ -726,7 +807,6 @@
 .crm-graficas { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .crm-grafica { border: 1px solid var(--crm-linea); border-radius: 10px; padding: 12px; }
 .crm-grafica-tit { font-size: 13px; font-weight: 700; }
-.crm-grafica-sub { font-size: 11.5px; color: var(--crm-muted); }
 .crm-grafica-leyenda { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 11px; color: var(--crm-texto-2); }
 .crm-grafica-leyenda span { display: inline-flex; align-items: center; gap: 4px; }
 .crm-barras { display: flex; align-items: flex-end; gap: 6px; height: 150px; margin-top: 10px; border-bottom: 1px solid var(--crm-input-borde); }
