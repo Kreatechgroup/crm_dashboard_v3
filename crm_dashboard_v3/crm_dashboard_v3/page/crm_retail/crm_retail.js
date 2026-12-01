@@ -208,7 +208,8 @@ class TableroRetail extends BaseRetail {
 			: __("Ventas propias del jefe de tienda; la meta está en la tienda.");
 		const proy_titulo = !tienda && propio ? __("Si sigo así cierro en") : __("Al ritmo actual cierra en");
 		const proy_valor = con_meta ? `${k.proyeccion_porcentaje}%` : this.dinero(k.proyeccion);
-		const proy_tono = !con_meta ? "" : k.proyeccion_porcentaje >= 100 ? "crm-ret-verde" : k.proyeccion_porcentaje >= 80 ? "crm-ret-ambar" : "crm-ret-rojo";
+		const proy_clave = !con_meta ? "" : k.proyeccion_porcentaje >= 100 ? "verde" : k.proyeccion_porcentaje >= 80 ? "amarillo" : "rojo";
+		const proy_tono = { verde: "crm-ret-verde", amarillo: "crm-ret-ambar", rojo: "crm-ret-rojo" }[proy_clave] || "";
 		const proy_nota = !con_meta
 			? __("proyección de sus ventas")
 			: k.proyeccion_porcentaje >= 100
@@ -238,12 +239,12 @@ class TableroRetail extends BaseRetail {
 				</div>
 				<div class="crm-kpi-pie">${this.e(pie_meta)}</div>
 			</div>
-			<div class="crm-card">
+			<div class="crm-card${proy_clave ? ` crm-kpi-ritmo-${proy_clave}` : ""}">
 				<div class="crm-kpi-titulo">${this.e(proy_titulo)}</div>
 				<div class="crm-kpi-valor ${proy_tono}">${this.e(proy_valor)}</div>
 				<div class="crm-kpi-pie">${this.e(__("{0} al ritmo actual · {1}", [this.dinero(k.proyeccion), proy_nota]))}</div>
 			</div>
-			<div class="crm-card">
+			<div class="crm-card crm-ret-kpi-embudo">
 				<div class="crm-kpi-titulo">${this.e(titulo_embudo)}</div>
 				<div class="crm-ret-embudo" role="img" aria-label="${this.e(__("{0} visitas, {1} cotizaron, {2} compraron", [e.visitas, e.cotizaron, e.compraron]))}">
 					<div>${this.num_erp(e.visitas, "Visit Log", "visitas", __("Ver las visitas"), "crm-num")}<span class="crm-ret-embudo-barra crm-ret-v" style="height:46px"></span><span>${__("visitas")}</span></div>
@@ -251,7 +252,7 @@ class TableroRetail extends BaseRetail {
 					<div>${this.num_erp(e.compraron, "Visit Log", "compraron", __("Ver las visitas con compra"), "crm-num")}<span class="crm-ret-embudo-barra crm-ret-b" style="height:${alto(e.compraron)}px"></span><span>${__("compraron")}</span></div>
 				</div>
 			</div>
-			<div class="crm-card">
+			<div class="crm-card crm-ret-kpi-cierre">
 				<div class="crm-kpi-titulo">${this.e(titulo_cierre)}</div>
 				${k.cierre == null ? `<div class="crm-kpi-valor">—</div>` : this.num_erp(k.cierre + "%", "Visit Log", "compraron", __("Ver las visitas con compra"), "crm-kpi-valor")}
 				<div class="crm-kpi-pie">${this.e(nota_cierre)}</div>
@@ -325,7 +326,7 @@ class TableroRetail extends BaseRetail {
 		const etiquetas = { todas: __("Todas"), rojo: __("Rojo"), amarillo: __("Amarillo"), verde: __("Verde") };
 		const filtros = Object.keys(etiquetas)
 			.map(
-				(k) => `<button type="button" class="crm-pildora crm-pildora-oscura crm-pildora-sm" aria-pressed="${this.estado.filtro === k}"
+				(k) => `<button type="button" class="crm-pildora crm-pildora-oscura crm-pildora-sm crm-ret-filtro-${k}" aria-pressed="${this.estado.filtro === k}"
 					data-accion="filtro" data-valor="${k}">${this.e(etiquetas[k] + " · " + cuenta[k])}</button>`
 			)
 			.join("");
@@ -337,7 +338,7 @@ class TableroRetail extends BaseRetail {
 			? lista
 					.map(
 						(q) => `
-				<tr class="${q.name === sel ? "crm-ret-fila-sel" : ""}">
+				<tr class="${[q.name === sel ? "crm-ret-fila-sel" : "", q.semaforo.clave === "rojo" ? "crm-ret-fila-rojo" : ""].filter(Boolean).join(" ")}">
 					<td>${this.tag(q.semaforo, q.semaforo.texto, true)}</td>
 					<td class="crm-izq"><strong>${this.e(q.cliente)}</strong>
 						${q.oportunidad ? "" : `<span class="crm-ret-flag">${__("sin oportunidad")}</span>`}
@@ -375,8 +376,9 @@ class TableroRetail extends BaseRetail {
 
 	html_ciclo() {
 		const c = this.datos.ciclo;
-		const item = (clave, titulo, sub, boton, hay) => `
-			<div class="crm-ret-ciclo-item">
+		// Tono de cada pendiente: el de su urgencia si hay algo; verde si está al día.
+		const item = (clave, titulo, sub, boton, hay, tono) => `
+			<div class="crm-ret-ciclo-item crm-ret-ciclo-${hay ? tono : "verde"}">
 				<div><strong>${this.e(titulo)}</strong><div class="crm-sub">${this.e(sub)}</div></div>
 				${hay ? `<button type="button" class="crm-boton-blanco crm-ret-boton-fila" data-accion="ciclo" data-valor="${clave}">${this.e(boton)}</button>` : ""}
 			</div>`;
@@ -388,21 +390,24 @@ class TableroRetail extends BaseRetail {
 				__("Cotizaciones vencidas"),
 				c.vencidas.cantidad ? `${c.vencidas.cantidad} · ${this.dinero(c.vencidas.monto)}${desde(c.vencidas.desde)}` : __("Ninguna"),
 				__("Renovar o perder"),
-				c.vencidas.cantidad > 0
+				c.vencidas.cantidad > 0,
+				"rojo"
 			)}
 			${item(
 				"borradores",
 				__("Cotizaciones en borrador"),
 				c.borradores.cantidad ? `${c.borradores.cantidad}${c.borradores.desde ? " · " + __("la más vieja de {0}", [this.fecha(c.borradores.desde)]) : ""}` : __("Ninguna"),
 				__("Enviar o eliminar"),
-				c.borradores.cantidad > 0
+				c.borradores.cantidad > 0,
+				"amarillo"
 			)}
 			${item(
 				"viejas",
 				__("Más de {0} días sin contacto", [this.datos.semaforo_dias.rojo]),
 				c.viejas.cantidad ? __("{0} · {1} · salieron de la lista", [c.viejas.cantidad, this.dinero(c.viejas.monto)]) : __("Ninguna"),
 				__("Renovar o perder"),
-				c.viejas.cantidad > 0
+				c.viejas.cantidad > 0,
+				"gris"
 			)}`;
 	}
 

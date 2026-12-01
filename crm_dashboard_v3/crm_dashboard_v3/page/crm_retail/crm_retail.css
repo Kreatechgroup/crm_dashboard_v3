@@ -30,6 +30,10 @@
 /* Enlaces de cotización y de visita con área de toque de 24 px (WCAG 2.5.8). */
 .crm-ret-enlace { display: inline-flex; align-items: center; min-height: 24px; }
 .crm-ret-c { background: var(--crm-retail); }
+/* Color con significado (como en Proyectos): franja izquierda de cada indicador. Meta y
+   Proyección usan crm-kpi-ritmo-* (common.css); Embudo en azul de Retail; Cierre en morado. */
+.crm-ret-kpi-embudo { --crm-kpi-color: var(--crm-retail-tx); }
+.crm-ret-kpi-cierre { --crm-kpi-color: var(--crm-acento); }
 .crm-ret-b { background: var(--crm-retail-tx); }
 
 /* Resumen por asesor (vista de tienda) */
@@ -41,13 +45,26 @@
 .crm-ret-filtros { display: flex; flex-wrap: wrap; gap: var(--crm-esp-2); margin: var(--crm-esp-2) 0; }
 .crm-ret-tabla-lista td { vertical-align: middle; }
 .crm-ret-fila-sel td { background: var(--crm-azul-bg); }
+/* Filas en rojo: borde izquierdo de 3 px, como las tarjetas que piden acción en Proyectos. */
+.crm-ret-fila-rojo > td:first-child { box-shadow: inset 3px 0 0 var(--crm-rojo); }
+/* Filtro elegido con el tono suave de su color («Todas» queda oscuro). */
+.crm-ret-filtro-rojo[aria-pressed="true"] { border-color: var(--crm-rojo); background: var(--crm-rojo-suave); color: var(--crm-rojo-tx); }
+.crm-ret-filtro-amarillo[aria-pressed="true"] { border-color: var(--crm-ambar-2); background: var(--crm-ambar-suave); color: var(--crm-ambar-tx); }
+.crm-ret-filtro-verde[aria-pressed="true"] { border-color: var(--crm-verde); background: var(--crm-verde-suave); color: var(--crm-verde-tx); }
 .crm-ret-flag { display: inline-block; margin-left: var(--crm-esp-1); padding: 1px 7px; border-radius: var(--crm-radio-pill); font-size: var(--crm-fs-xs); font-weight: 600; color: var(--crm-texto-2); background: var(--crm-columna); }
 .crm-ret-flag-ambar { color: var(--crm-ambar-tx); background: var(--crm-ambar-bg); }
 .crm-ret-quien { display: block; margin-top: 2px; font-size: var(--crm-fs-xs); font-weight: 600; color: var(--crm-retail-tx); }
 .crm-ret-boton-fila { min-height: var(--crm-toque); padding: 0 14px; border-radius: var(--crm-radio-md); font-size: var(--crm-fs-md); font-weight: 600; white-space: nowrap; }
 .crm-ret-boton-oscuro { border: 0; background: var(--crm-texto); color: var(--crm-card); }
-.crm-ret-ciclo-item { display: flex; align-items: center; justify-content: space-between; gap: var(--crm-esp-3); padding: var(--crm-esp-3) 0; border-top: 1px solid var(--crm-borde-suave); }
-.crm-ret-ciclo-item:first-of-type { border-top: 0; }
+/* Cerrar el ciclo: cada pendiente con el fondo suave de su tono, como los grupos de Mi día. */
+.crm-ret-ciclo-item { display: flex; align-items: center; justify-content: space-between; gap: var(--crm-esp-3); margin-top: var(--crm-esp-2); padding: var(--crm-esp-2) var(--crm-esp-3); border-radius: var(--crm-radio-md); }
+.crm-ret-ciclo-rojo { background: var(--crm-rojo-suave); }
+.crm-ret-ciclo-amarillo { background: var(--crm-ambar-suave); }
+.crm-ret-ciclo-gris { background: var(--crm-sutil); }
+.crm-ret-ciclo-verde { background: var(--crm-verde-suave); }
+.crm-ret-ciclo-item .crm-sub { color: var(--crm-texto-2); }
+/* Visitas sin oportunidad: franja azul de Retail para separarla de Cerrar el ciclo. */
+.crm-ret-visitas { border-left: 4px solid var(--crm-retail-tx); }
 .crm-ret-visita { display: flex; align-items: center; justify-content: space-between; gap: var(--crm-esp-2); padding: var(--crm-esp-2) 0; border-top: 1px solid var(--crm-borde-suave); flex-wrap: wrap; }
 .crm-ret-visita-dato { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 180px; }
 .crm-ret-visita-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--crm-fs-md); color: var(--crm-texto); }
