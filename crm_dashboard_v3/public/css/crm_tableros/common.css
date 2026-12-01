@@ -268,7 +268,7 @@
 	.crm-encabezado-filtros { margin-left: 0; }
 }
 
-/* Elegir país (jefe global de un tablero con varias tiendas, p. ej. CRM Retail): al centro. */
+/* Elegir tienda (jefe global de un tablero con varias tiendas, p. ej. CRM Retail): al centro. */
 .crm-elegir-tienda {
 	padding: var(--crm-esp-6);
 	max-width: 640px;

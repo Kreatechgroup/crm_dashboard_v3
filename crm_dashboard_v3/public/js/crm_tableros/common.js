@@ -308,9 +308,9 @@ crm_tableros.TableroBase = class TableroBase {
 			)
 			.join("");
 		return `
-			<section class="crm-card crm-elegir-tienda" aria-label="${__("Elegir país")}">
-				<h2>${__("¿Qué país quieres ver?")}</h2>
-				<p class="crm-sub">${__("Después puedes cambiar de país arriba, en «País», o enfocarte en un asesor.")}</p>
+			<section class="crm-card crm-elegir-tienda" aria-label="${__("Elegir tienda")}">
+				<h2>${__("¿Qué tienda quieres ver?")}</h2>
+				<p class="crm-sub">${__("Después puedes cambiar de tienda con el selector «País» o enfocarte en un asesor.")}</p>
 				<div class="crm-tienda-opciones">${botones}</div>
 			</section>`;
 	}

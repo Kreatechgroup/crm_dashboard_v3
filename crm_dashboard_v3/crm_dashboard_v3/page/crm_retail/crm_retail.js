@@ -112,7 +112,7 @@ class TableroRetail extends BaseRetail {
 
 	html_contenido() {
 		const vistas = [
-			["dia", this.datos.es_jefe && !this.datos.asesor ? __("País") : __("Mi día")],
+			["dia", this.datos.es_jefe && !this.datos.asesor ? __("Tienda") : __("Mi día")],
 			["consolidado", __("Consolidado por asesor")],
 		]
 			.map(
