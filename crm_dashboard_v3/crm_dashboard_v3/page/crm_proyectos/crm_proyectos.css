@@ -477,7 +477,6 @@
 .crm-tabla-facturas td { padding: 6px; text-align: right; white-space: nowrap; }
 .crm-tabla-facturas .crm-izq { text-align: left; white-space: normal; }
 .crm-formula { display: block; font-size: 10.5px; font-weight: 400; color: var(--crm-muted); }
-.crm-formula.crm-cons-otra { color: var(--crm-ambar-tx); font-weight: 600; }
 .crm-grupo-proyectos td { padding: 8px 6px 6px; font-size: 12.5px; border-bottom: 2px solid var(--crm-proyectos); background: var(--crm-acento-bg); text-align: left; }
 .crm-grupo-retail td { padding: 8px 6px 6px; font-size: 12.5px; border-bottom: 2px solid var(--crm-retail); background: #eff6ff; text-align: left; }
 [data-theme="dark"] .crm-grupo-retail td { background: #172554; }

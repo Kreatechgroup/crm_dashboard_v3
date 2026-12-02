@@ -26,9 +26,9 @@ class Asesor:
 	usuario: str
 	# Sales Person del asesor en el establecimiento: nombre -> modelo de venta.
 	sales_persons: dict[str, str] = field(default_factory=dict)
-	# Otros Sales Person del asesor (de su empleado o con su usuario) fuera del establecimiento
-	# (p. ej. Creative Mobiliario): sus facturas se ven en el consolidado para revisar la
-	# comisión, pero no cuentan para la meta ni su meta se suma.
+	# Sales Person del mismo empleado en otras empresas o establecimientos (p. ej. Grupo
+	# Creative): sus ventas cuentan para la meta del tablero, pero su meta no se suma
+	# (es copia de la del establecimiento).
 	otros_sales_persons: dict[str, str] = field(default_factory=dict)
 
 	def sales_persons_de(self, modelo: str | None = None) -> list[str]:
@@ -249,7 +249,7 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 			pluck="parent",
 		)
 	)
-	otros = _otros_sales_persons([e.name for e in empleados], establecimiento, [e.user_id for e in empleados])
+	otros = _otros_sales_persons([e.name for e in empleados], establecimiento)
 	de_la_tienda = {s.name for s in sps}
 	asesores = [
 		Asesor(
@@ -260,7 +260,7 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 			{
 				s.name: t.modelo_de_sales_person(s.name)
 				for s in otros
-				if (s.employee == e.name or s.get("user") == e.user_id) and s.name not in de_la_tienda
+				if s.employee == e.name and s.name not in de_la_tienda
 			},
 		)
 		for e in empleados
@@ -269,23 +269,18 @@ def asesores_de_tienda(t: ConfigTablero, establecimiento: str) -> list[Asesor]:
 	return sorted(asesores, key=lambda a: a.nombre)
 
 
-def _otros_sales_persons(empleados: list[str], establecimiento: str, usuarios: list[str] | None = None) -> list:
-	"""Sales Person activos de esos empleados (o con alguno de esos usuarios en ``user``) fuera
-	del establecimiento (otras empresas).
+def _otros_sales_persons(empleados: list[str], establecimiento: str) -> list:
+	"""Sales Person activos de esos empleados fuera del establecimiento (otras empresas).
 
 	get_all: solo nombres de Sales Person de los asesores de la tienda, para atribuirles
 	sus ventas; el jefe ya fue validado por la API.
 	"""
 	if not empleados:
 		return []
-	or_filters = [["Sales Person", "employee", "in", empleados]]
-	if usuarios:
-		or_filters.append(["Sales Person", "user", "in", [u for u in usuarios if u]])
 	sps = frappe.get_all(
 		"Sales Person",
-		filters={"enabled": 1, "is_group": 0},
-		or_filters=or_filters,
-		fields=["name", "employee", "user", "establecimiento"],
+		filters={"enabled": 1, "is_group": 0, "employee": ["in", empleados]},
+		fields=["name", "employee", "establecimiento"],
 	)
 	# En Python: un establecimiento vacío (NULL) también es «otro».
 	return [s for s in sps if s.establecimiento != establecimiento]
