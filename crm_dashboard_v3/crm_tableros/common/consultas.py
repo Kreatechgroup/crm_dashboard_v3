@@ -1,8 +1,11 @@
-"""Consultas de oportunidades, actividades, cotizaciones y órdenes (con permisos de ERPNext).
+"""Consultas de oportunidades, actividades, cotizaciones y órdenes.
 
-Usan frappe.get_list, así que respetan los permisos del usuario. No hay límites
-silenciosos: ``limit_page_length=0`` trae todo lo que corresponde al universo,
-que ya está acotado por asesor, tablero (modelos y establecimientos), empresa y periodo.
+Las de oportunidades y cotizaciones del asesor se filtran por sus usuarios (el de su
+empleado y el «User» de sus Sales Person, como pide el negocio) y se leen con get_all:
+un asesor con permiso «solo lo propio» no vería las cotizaciones que creó el usuario
+puesto en su Sales Person. El filtro por usuario, tablero, empresa y periodo es el que
+limita lo que se ve. Las demás usan frappe.get_list y respetan los permisos. No hay
+límites silenciosos: ``limit_page_length=0`` trae todo el universo acotado.
 """
 
 import frappe
@@ -11,6 +14,7 @@ from frappe.utils import flt, getdate
 from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_ETAPA,
 	CAMPO_FACTURA_POS,
+	CAMPO_ORDEN_DE_VENTA,
 	CAMPO_FECHA_PROXIMO_PASO,
 	CAMPO_FECHA_RETOMAR,
 	CAMPO_PROXIMO_PASO,
@@ -78,7 +82,7 @@ def oportunidades_abiertas(usuarios: list[str], t: ConfigTablero, company: str |
 	"""Universo: oportunidades del tablero, del asesor, con status distinto de Lost/Converted/Closed."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Opportunity",
 		filters=_filtros_tablero(t, company) + [["Opportunity", "status", "not in", list(STATUS_CERRADOS)]],
 		or_filters=_filtro_usuarios(usuarios),
@@ -92,7 +96,7 @@ def oportunidades_cerradas(usuarios: list[str], t: ConfigTablero, company: str |
 	"""Ganadas y perdidas cuyo último cambio cae dentro del periodo."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Opportunity",
 		filters=_filtros_tablero(t, company)
 		+ [
@@ -131,7 +135,7 @@ def oportunidades_creadas(usuarios: list[str], t: ConfigTablero, company: str | 
 	"""Oportunidades creadas en el rango (para conteos por mes y estado)."""
 	if not usuarios:
 		return []
-	return frappe.get_list(
+	return frappe.get_all(
 		"Opportunity",
 		filters=_filtros_tablero(t, company) + [["Opportunity", "creation", "between", [desde, hasta]]],
 		or_filters=_filtro_usuarios(usuarios),
@@ -259,7 +263,7 @@ def cotizaciones_del_periodo(usuarios: list[str], t: ConfigTablero, company: str
 	}
 	if company:
 		filtros["company"] = company
-	return frappe.get_list(
+	return frappe.get_all(
 		"Quotation", filters=filtros, fields=CAMPOS_COTIZACION, order_by="transaction_date asc", limit_page_length=0
 	)
 
@@ -277,7 +281,7 @@ def cotizaciones_vigentes(usuarios: list[str], t: ConfigTablero, company: str | 
 	}
 	if company:
 		filtros["company"] = company
-	return frappe.get_list(
+	return frappe.get_all(
 		"Quotation", filters=filtros, fields=CAMPOS_COTIZACION, order_by="transaction_date asc", limit_page_length=0
 	)
 
@@ -366,3 +370,35 @@ def oportunidades_de_facturas_pos(facturas: list[str]) -> dict[str, str]:
 			as_list=True,
 		)
 	)
+
+
+def oportunidades_de_ordenes(ordenes: list[str]) -> dict[str, str]:
+	"""Orden de venta -> oportunidad a la que ya pertenece (por su cotización o vinculada a mano).
+
+	get_all: solo se leen nombres de documentos ligados a órdenes que el usuario ya pudo listar.
+	"""
+	ligadas = dict(
+		frappe.get_all(
+			"Opportunity",
+			filters={CAMPO_ORDEN_DE_VENTA: ["in", ordenes]},
+			fields=[CAMPO_ORDEN_DE_VENTA, "name"],
+			as_list=True,
+		)
+	)
+	items = frappe.get_all(
+		"Sales Order Item",
+		filters={"parent": ["in", ordenes], "prevdoc_docname": ["is", "set"]},
+		fields=["parent", "prevdoc_docname"],
+	)
+	oportunidad_de = dict(
+		frappe.get_all(
+			"Quotation",
+			filters={"name": ["in", list({i.prevdoc_docname for i in items}) or [""]], "opportunity": ["is", "set"]},
+			fields=["name", "opportunity"],
+			as_list=True,
+		)
+	)
+	for i in items:
+		if oportunidad_de.get(i.prevdoc_docname):
+			ligadas.setdefault(i.parent, oportunidad_de[i.prevdoc_docname])
+	return ligadas

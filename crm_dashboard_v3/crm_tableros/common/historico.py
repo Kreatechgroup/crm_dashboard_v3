@@ -21,7 +21,7 @@ def _estado_de(status: str) -> str:
 
 
 def construir(t, ctx, asesores: list) -> dict:
-	usuarios = [a.usuario for a in asesores]
+	usuarios = list(dict.fromkeys(u for a in asesores for u in a.usuarios))
 	inicio = get_first_day(add_months(ctx.desde, -(t.meses_historico - 1)))
 	meses = [add_months(inicio, i) for i in range(t.meses_historico)]
 	llave = [m.strftime("%Y-%m") for m in meses]

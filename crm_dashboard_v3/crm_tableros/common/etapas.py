@@ -71,6 +71,12 @@ class ConfigModelo:
 	# Orden de lectura del monto: el primero > 0 gana; si ninguno, la cotización más alta.
 	campos_monto: tuple[str, ...] = (CAMPO_PRESUPUESTO, "opportunity_amount")
 	campos_fecha_cierre: tuple[str, ...] = ("fecha_estimada_aprobacion", "expected_closing")
+	# Fecha esperada de cierre por defecto (hoy + estos días) en las oportunidades abiertas
+	# que no la tienen; se pone al guardar y nunca bloquea. None: no se pone.
+	dias_cierre_por_defecto: int | None = None
+	# Monto > 0 obligatorio en las etapas abiertas cuando una persona guarda la oportunidad
+	# desde su formulario (o la mueve con el workflow). Los scripts del ERP no se bloquean.
+	monto_obligatorio_en_formulario: bool = False
 
 	def etapa(self, clave: str | None) -> Etapa | None:
 		return next((e for e in self.etapas if e.clave == clave), None)
@@ -288,6 +294,9 @@ REQUISITOS = {
 	"origen": (_("origen"), lambda d, r, c: bool(d.get("source"))),
 	"monto": (_("presupuesto declarado"), lambda d, r, c: monto_de(d, c) > 0),
 	"fecha_cierre": (_("fecha estimada de aprobación"), lambda d, r, c: bool(fecha_cierre_de(d, c))),
+	# Los mismos dos requisitos con los nombres que usa Retail (opportunity_amount y expected_closing).
+	"monto_estimado": (_("monto estimado mayor que cero"), lambda d, r, c: monto_de(d, c) > 0),
+	"fecha_cierre_esperada": (_("fecha esperada de cierre"), lambda d, r, c: bool(fecha_cierre_de(d, c))),
 	"proximo_paso": (
 		_("próximo paso con fecha"),
 		lambda d, r, c: _proximo_paso_con_fecha(d, r),

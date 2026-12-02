@@ -33,6 +33,11 @@ class Alcance:
 		return self.base.get("mensaje")
 
 	@property
+	def sin_datos(self) -> bool:
+		"""No hay nada que calcular: el usuario no entra o todavía debe elegir la tienda."""
+		return bool(self.base.get("mensaje") or self.base.get("pedir_establecimiento"))
+
+	@property
 	def vista_tienda(self) -> bool:
 		"""Jefe sin asesor elegido: se ve toda la tienda."""
 		return self.ctx.es_jefe and not self.base.get("asesor")
@@ -58,6 +63,14 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 		"moneda": ctx.moneda,
 		"establecimientos": ctx.establecimientos,
 		"establecimiento": ctx.establecimiento,
+		# Nombre visible y país de cada tienda (Abito PA es el establecimiento «Grupo Creative»).
+		"tiendas": [
+			{"valor": e, "nombre": t.nombre_de_establecimiento(e), "pais": t.pais_de_establecimiento(e)}
+			for e in ctx.establecimientos
+		],
+		"nombre_establecimiento": t.nombre_de_establecimiento(ctx.establecimiento),
+		"pais": t.pais_de_establecimiento(ctx.establecimiento),
+		"pedir_establecimiento": ctx.pedir_establecimiento,
 		"modelos": list(t.sales_models),
 		"sales_persons": [{"name": sp, "modelo": modelo} for sp, modelo in ctx.sales_persons.items()],
 		"asesores": [],
@@ -66,10 +79,15 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 	}
 	if ctx.mensaje:
 		return Alcance(t, ctx, {**base, "mensaje": ctx.mensaje})
+	if ctx.pedir_establecimiento:
+		base["titulo"] = _("Hola, {0}").format(ctx.nombre)
+		return Alcance(t, ctx, base)
 
 	if ctx.es_jefe:
 		asesores = contexto.asesores_de_tienda(t, ctx.establecimiento)
-		base["asesores"] = [{"empleado": a.empleado, "nombre": a.nombre} for a in asesores]
+		base["asesores"] = [
+			{"empleado": a.empleado, "nombre": a.nombre, "ventas_propias": a.ventas_propias} for a in asesores
+		]
 		seleccion = asesores
 		if asesor:
 			seleccion = [a for a in asesores if a.empleado == asesor]
@@ -78,7 +96,7 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 			base["asesor"] = asesor
 			base["titulo"] = _(t.titulo_jefe_asesor).format(seleccion[0].nombre)
 		else:
-			base["titulo"] = _(t.titulo_tienda)
+			base["titulo"] = _(t.titulo_tienda).format(t.nombre_de_establecimiento(ctx.establecimiento))
 		if not asesores:
 			base["mensaje"] = _("No hay asesores activos en {0}.").format(ctx.establecimiento)
 			return Alcance(t, ctx, base)
@@ -87,5 +105,7 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 		seleccion = [ctx.como_asesor()]
 		base["titulo"] = _(t.titulo_asesor).format(ctx.nombre)
 
-	base["subtitulo"] = " · ".join(filter(None, [ctx.establecimiento, ctx.company, etiqueta_mes(ctx.desde)]))
+	base["subtitulo"] = " · ".join(
+		filter(None, [t.nombre_de_establecimiento(ctx.establecimiento), ctx.company, etiqueta_mes(ctx.desde)])
+	)
 	return Alcance(t, ctx, base, seleccion)

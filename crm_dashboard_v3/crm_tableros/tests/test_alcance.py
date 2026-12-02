@@ -122,6 +122,9 @@ class TestAlcance(FrappeTestCase):
 
 	def test_jefes_no_aparecen_como_asesores(self):
 		def get_all(doctype, **kwargs):
+			# Otros Sales Person de los asesores (fuera de la tienda): ninguno.
+			if doctype == "Sales Person" and "establecimiento" in kwargs.get("fields", []):
+				return []
 			return {
 				"Sales Person": [
 					frappe._dict(name=SP_PROYECTOS, employee="EMP-A"),
@@ -132,7 +135,7 @@ class TestAlcance(FrappeTestCase):
 					frappe._dict(name="EMP-A", employee_name="Asesora", user_id="asesora@prueba.test"),
 					frappe._dict(name="EMP-J", employee_name="Jefa", user_id="jefa@prueba.test"),
 				],
-				"Has Role": ["jefa@prueba.test"],
+				"Has Role": [frappe._dict(parent="jefa@prueba.test", role="Jefe de Plus")],
 			}[doctype]
 
 		with patch("frappe.get_all", side_effect=get_all):
@@ -282,7 +285,7 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 		self.assertEqual(total["facturas"], ["SINV-1"])
 
 	def test_el_consolidado_muestra_las_marcadas_aparte_y_las_comisiona(self):
-		from crm_dashboard_v3.crm_tableros.proyectos import consolidado
+		from crm_dashboard_v3.crm_tableros.common import consolidado
 
 		filas, _total = self._facturas_con_casilla()
 		for f in filas:
@@ -372,7 +375,7 @@ class TestEscalarCompletaLaMeta(FrappeTestCase):
 
 class TestConsolidadoPorModelo(FrappeTestCase):
 	def test_el_estado_de_cada_modelo_usa_su_propia_meta(self):
-		from crm_dashboard_v3.crm_tableros.proyectos import consolidado
+		from crm_dashboard_v3.crm_tableros.common import consolidado
 
 		def factura(modelo, monto):
 			return frappe._dict(

@@ -251,7 +251,7 @@ Ninguna otra app propia usa `embudo_state_v2`.
 | Archivo | Qué hace |
 |---|---|
 | `crm_tableros/migracion/workflow.py` | `simular`, `instalar` y `revertir` del workflow «Embudo de ventas 2026». El de 2019 queda intacto y desactivado. |
-| `crm_tableros/migracion/etapas_plus.py` | `simular`, `ejecutar(confirmar=True)` y `revertir(confirmar=True)` de la migración de las abiertas de Plus, con respaldo en `custom_*_anterior`. |
+| `crm_tableros/migracion/etapas_tablero.py` | `simular`, `ejecutar(confirmar=True)` y `revertir(confirmar=True)` de la migración de las abiertas de un tablero (`tablero="proyectos"` o `"retail"`), con respaldo en `custom_*_anterior`; la reversa solo toca ese tablero. |
 | `crm_tableros/migracion/scripts_erp.py` | `simular`, `aplicar` y `revertir` de los dos cambios de configuración; los originales se guardan como archivos privados. |
 | `common/eventos.py` | Ignora los valores viejos, pone la etapa inicial al crear la oportunidad y avanza con la cotización enviada. |
 | `common/api.py` | `como_descartar` y `descartar_oportunidad`, que usa el botón. |
@@ -263,6 +263,6 @@ bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.workflow.si
 bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.workflow.instalar
 bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.scripts_erp.simular
 bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.scripts_erp.aplicar
-bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_plus.simular
-bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_plus.ejecutar --kwargs "{'confirmar': True}"
+bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_tablero.simular --kwargs "{'tablero': 'proyectos'}"
+bench --site <sitio> execute crm_dashboard_v3.crm_tableros.migracion.etapas_tablero.ejecutar --kwargs "{'tablero': 'proyectos', 'confirmar': True}"
 ```

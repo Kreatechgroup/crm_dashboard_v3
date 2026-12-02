@@ -4,7 +4,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from crm_dashboard_v3.crm_tableros.common.etapas import CAMPO_ETAPA
-from crm_dashboard_v3.crm_tableros.migracion import etapas_plus, scripts_erp, workflow
+from crm_dashboard_v3.crm_tableros.migracion import etapas_tablero, scripts_erp, workflow
 from crm_dashboard_v3.crm_tableros.proyectos.config import TABLERO
 
 
@@ -55,7 +55,7 @@ class TestDefinicionWorkflow(FrappeTestCase):
 
 class TestReglasMigracion(FrappeTestCase):
 	def _cambio(self, row, tiene_orden=False):
-		return etapas_plus.cambio_para(row, TABLERO, tiene_orden)
+		return etapas_tablero.cambio_para(row, TABLERO, tiene_orden)
 
 	def test_valores_viejos_a_etapas_nuevas(self):
 		casos = {
@@ -73,7 +73,7 @@ class TestReglasMigracion(FrappeTestCase):
 		con_orden = self._cambio(fila("Ganada", status="Quotation"), tiene_orden=True)
 		self.assertEqual(con_orden["valores"]["status"], "Converted")
 		sin_orden = self._cambio(fila("Ganada", status="Open"))
-		self.assertEqual(sin_orden["caso"], etapas_plus.REVISAR)
+		self.assertEqual(sin_orden["caso"], etapas_tablero.REVISAR)
 
 	def test_descartada_pasa_a_perdida_con_no_califico(self):
 		cambio = self._cambio(fila("Descartada"))
@@ -85,13 +85,13 @@ class TestReglasMigracion(FrappeTestCase):
 
 	def test_perdida_abierta_con_y_sin_motivo(self):
 		self.assertEqual(self._cambio(fila("Perdida", lost_reason="Precio", probability=0))["valores"], {"status": "Lost"})
-		self.assertEqual(self._cambio(fila("Perdida"))["caso"], etapas_plus.REVISAR)
+		self.assertEqual(self._cambio(fila("Perdida"))["caso"], etapas_tablero.REVISAR)
 
 	def test_ya_migrada_no_cambia(self):
 		self.assertIsNone(self._cambio(fila("2 · Requerimiento y diseño", probability=25)))
 
 	def test_valor_desconocido_va_a_revision(self):
-		self.assertEqual(self._cambio(fila("Algo raro"))["caso"], etapas_plus.REVISAR)
+		self.assertEqual(self._cambio(fila("Algo raro"))["caso"], etapas_tablero.REVISAR)
 
 
 class TestCambiosEnScriptsDelERP(FrappeTestCase):
