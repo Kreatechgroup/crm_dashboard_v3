@@ -11,7 +11,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_months, flt, getdate
 
-from crm_dashboard_v3.crm_tableros.common import acciones, alcance, consultas, entregables, etapas, flujo, venta_pos
+from crm_dashboard_v3.crm_tableros.common import acciones, alcance, consultas, etapas, flujo, venta_pos
 from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_FECHA_PROXIMO_PASO,
 	CAMPO_FACTURA_POS,
@@ -158,7 +158,6 @@ def get_oportunidad(nombre: str, pagina_historial: int = 0):
 		# Ganar con venta POS solo desde las etapas que la aceptan (1, 2 y En pausa).
 		"acepta_venta_pos": acepta_pos,
 		"facturas_pos": _facturas_pos_para_vincular(doc) if acepta_pos else [],
-		"entregables": entregables.de_documento("Opportunity", doc.name, hoy),
 		"siguiente": _etapa_con_faltantes(doc, siguiente, cfg, rel),
 		"anterior": _etapa_con_faltantes(doc, anterior, cfg, rel),
 		"puede_pausar": not cerrada and etapa.clave != "pausa",
@@ -184,7 +183,6 @@ def get_oportunidad(nombre: str, pagina_historial: int = 0):
 			"origenes": _origenes(doc.company, doc.get("source")),
 			"tipos_actividad": _opciones_select(meta_act, "activity_type"),
 			"motivos": acciones.motivos_de_perdida(cfg),
-			"tipos_entregable": entregables.tipos(),
 		},
 	}
 
@@ -429,8 +427,3 @@ def vincular_factura_pos(nombre: str, factura: str):
 	acciones.cambiar_etapa(doc, ganada, TABLERO.etapas)
 	return {"name": doc.name, "status": doc.status, "etapa": ganada.titulo}
 
-
-@frappe.whitelist(methods=["POST"])
-def solicitar_entregable(nombre: str, tipo_entregable: str, fecha: str, descripcion: str):
-	doc = acciones.oportunidad_del_tablero(nombre, TABLERO)
-	return entregables.solicitar("Opportunity", doc.name, tipo_entregable, fecha, descripcion)
