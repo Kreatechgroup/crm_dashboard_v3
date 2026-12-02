@@ -28,8 +28,9 @@ def definicion_campos() -> dict:
 				"label": "No suma a la meta",
 				"fieldtype": "Check",
 				"default": "0",
-				"insert_after": "is_debit_note",
-				# Se marca también en facturas ya enviadas, sin cancelarlas.
+				"insert_after": "no_calcular_comisiones",
+				# En el apartado Sales Team, junto a «No calcular comisiones». Se marca también en
+				# facturas ya enviadas, sin cancelarlas.
 				"allow_on_submit": 1,
 				"description": "Marcada: la factura no cuenta para el avance de la meta del asesor en los tableros CRM (sí se ve y se comisiona en el consolidado).",
 			},
