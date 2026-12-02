@@ -83,7 +83,6 @@ class TableroProyectos extends crm_tableros.TableroBase {
 			intento_vencida: false,
 			af: this.actividad_vacia(),
 			act_ok: false,
-			df: { tipo: "", fecha: "", desc: "" },
 			sec_vals: { retomar: "", motivo: "", detalle: "" },
 			modo_cons: "",
 			com_abierta: null,
@@ -222,7 +221,6 @@ class TableroProyectos extends crm_tableros.TableroBase {
 			ganar: null,
 			af: this.actividad_vacia(),
 			act_ok: false,
-			df: { tipo: "", fecha: "", desc: "" },
 			sec_vals: { retomar: "", motivo: "", detalle: "" },
 		});
 	}
@@ -1030,7 +1028,6 @@ class TableroProyectos extends crm_tableros.TableroBase {
 		const tabs = [
 			["datos", __("Datos y etapa")],
 			["actividad", __("Opportunity Activity ({0})", [op.historial_total])],
-			["entregables", __("Entregables ({0})", [op.entregables.length])],
 		]
 			.map(
 				([k, l]) =>
@@ -1038,7 +1035,7 @@ class TableroProyectos extends crm_tableros.TableroBase {
 			)
 			.join("");
 		const cuerpo =
-			this.estado.tab === "actividad" ? this.html_tab_actividad() : this.estado.tab === "entregables" ? this.html_tab_entregables() : this.html_tab_datos();
+			this.estado.tab === "actividad" ? this.html_tab_actividad() : this.html_tab_datos();
 		return `
 			<button type="button" class="crm-enlace" data-accion="cerrar-detalle">${this.e(volver)}</button>
 			<div class="crm-zona crm-zona-cab">${this.html_detalle_cab()}</div>
@@ -1476,41 +1473,6 @@ class TableroProyectos extends crm_tableros.TableroBase {
 		return frappe.datetime.add_days(this.datos.hoy, 3);
 	}
 
-	html_tab_entregables() {
-		const op = this.op;
-		const df = this.estado.df;
-		const falta = [];
-		if (!df.tipo) falta.push(__("tipo"));
-		if (!df.fecha) falta.push(__("fecha solicitada"));
-		if (!df.desc.trim()) falta.push(__("descripción"));
-		const tipos = op.opciones.tipos_entregable;
-		const form = !tipos.length
-			? `<p class="crm-sub crm-mt-14">${__("No hay tipos de entregable configurados (Tipo Entregable).")}</p>`
-			: `
-			<div class="crm-form">
-				<label>${__("Tipo de entregable")} *<select class="crm-select" data-modelo="df.tipo"><option value="">${__("Elige el tipo")}</option>${tipos
-					.map((t) => `<option value="${this.e(t)}" ${t === df.tipo ? "selected" : ""}>${this.e(t)}</option>`)
-					.join("")}</select></label>
-				<label>${__("Fecha solicitada")} *<input type="date" class="crm-input" data-modelo="df.fecha" min="${this.e(this.datos.hoy)}" value="${this.e(df.fecha)}"></label>
-				<label>${__("Descripción")} *<textarea class="crm-textarea" rows="3" data-modelo="df.desc" placeholder="${__("Qué necesita el cliente")}">${this.e(df.desc)}</textarea></label>
-				${this.estado.intento === "doc" && falta.length ? `<div role="alert" class="crm-alerta">${this.e(__("Falta: {0}", [falta.join(", ")]))}</div>` : ""}
-				<button type="button" class="crm-boton-blanco crm-boton-grande crm-boton-delineado"
-					data-accion="solicitar-entregable">${__("Solicitar entregable")}</button>
-			</div>`;
-		const lista = op.entregables.length
-			? op.entregables
-					.map(
-						(d) => `
-				<div class="crm-hist">
-					<div class="crm-hist-cab"><a href="/app/documento-entregable/${encodeURIComponent(d.name)}"><strong>${this.e(d.tipo)}</strong></a>
-						${this.tag({ clave: d.clave === "gris" ? "gris" : d.clave, texto: d.estado }, d.estado, true)}</div>
-					<div class="crm-hist-txt">${this.e(d.descripcion)}</div>
-				</div>`
-					)
-					.join("")
-			: `<p class="crm-sub">${__("Aún no hay entregables solicitados.")}</p>`;
-		return `${form}<h3 class="crm-hist-tit">${__("Entregables de esta oportunidad")}</h3>${lista}`;
-	}
 
 	// ------------------------------------------------------------------
 	// Oportunidades por estado e histórico
@@ -2173,7 +2135,6 @@ class TableroProyectos extends crm_tableros.TableroBase {
 			"crear-cotizacion": () =>
 				frappe.model.open_mapped_doc({ method: "erpnext.crm.doctype.opportunity.opportunity.make_quotation", source_name: this.op.name }),
 			"guardar-actividad": () => this.guardar_actividad(),
-			"solicitar-entregable": () => this.solicitar_entregable(),
 			renovar: () => this.renovar(name),
 			"perder-cotizacion": () => {
 				Object.assign(this.estado, { perdiendo: name, motivo_vencida: "", intento_vencida: false });
@@ -2523,22 +2484,6 @@ class TableroProyectos extends crm_tableros.TableroBase {
 		this.pintar_panel();
 	}
 
-	solicitar_entregable() {
-		const df = this.estado.df;
-		if (!df.tipo || !df.fecha || !df.desc.trim()) {
-			this.estado.intento = "doc";
-			this.pintar_panel();
-			return;
-		}
-		this.quitar_aviso_faltan();
-		crm_tableros
-			.llamar(API_PROYECTOS + "solicitar_entregable", { nombre: this.op.name, tipo_entregable: df.tipo, fecha: df.fecha, descripcion: df.desc })
-			.then(() => {
-				Object.assign(this.estado, { df: { tipo: "", fecha: "", desc: "" }, intento: null });
-				frappe.show_alert({ message: __("Entregable solicitado"), indicator: "green" });
-				this.cargar_oportunidad(this.op.name, false);
-			});
-	}
 
 	renovar(cotizacion) {
 		crm_tableros.confirmar(__("¿Crear una copia de {0} con nueva vigencia y enviarla?", [cotizacion]), __("Sí, renovar"), () =>

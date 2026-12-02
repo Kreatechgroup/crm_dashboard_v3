@@ -597,5 +597,3 @@ button.crm-kpi-valor:hover,
 /* Texto de cierre de una oportunidad ganada o perdida. */
 .crm .crm-op-resultado { margin: 14px 0 0; font-size: 13px; line-height: 1.5; }
 .crm .crm-grafica-tit-chica { font-size: 12px; font-weight: 600; }
-/* «Solicitar entregable»: botón blanco con borde y texto del acento. */
-.crm .crm-boton-delineado { border-color: var(--crm-acento); color: var(--crm-acento-osc); font-weight: 600; }
