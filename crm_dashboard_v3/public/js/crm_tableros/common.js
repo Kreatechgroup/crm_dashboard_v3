@@ -319,7 +319,7 @@ crm_tableros.TableroBase = class TableroBase {
 	// cursor por el título o el «i», o al enfocarlo con el teclado o tocarlo en el celular.
 	ayuda(texto) {
 		const id = `crm-ayuda-${++crm_tableros.ayudas}`;
-		return `<button type="button" class="crm-ayuda" aria-label="${__("Cómo funciona")}" aria-describedby="${id}"><span aria-hidden="true">i</span><span class="crm-ayuda-burbuja" role="tooltip" id="${id}" aria-hidden="true">${this.e(
+		return `<button type="button" class="crm-ayuda-i" aria-label="${__("Cómo funciona")}" aria-describedby="${id}"><span aria-hidden="true">i</span><span class="crm-ayuda-burbuja" role="tooltip" id="${id}" aria-hidden="true">${this.e(
 			texto
 		)}</span></button>`;
 	}
