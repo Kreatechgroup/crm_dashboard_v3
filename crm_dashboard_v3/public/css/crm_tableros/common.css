@@ -267,3 +267,49 @@
 	.crm { padding: 16px; }
 	.crm-encabezado-filtros { margin-left: 0; }
 }
+
+/* Ayuda «i»: la explicación de un apartado aparece al pasar el cursor por su título o por el
+   «i», o al enfocarlo (teclado) o tocarlo (celular). */
+.crm-con-ayuda { position: relative; cursor: help; }
+/* «crm-ayuda-i» y no «crm-ayuda»: ese nombre ya es el desplegable «¿Qué significan los colores…?». */
+.crm-ayuda-i {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	margin-left: 6px;
+	padding: 0;
+	vertical-align: middle;
+	border: 1px solid var(--crm-borde);
+	border-radius: 50%;
+	background: var(--crm-card);
+	color: var(--crm-muted);
+	font: italic 700 11px/1 Georgia, serif;
+	cursor: help;
+}
+.crm-ayuda-i:hover,
+.crm-ayuda-i:focus-visible { border-color: var(--crm-acento); color: var(--crm-acento); }
+.crm-ayuda-burbuja {
+	display: none;
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 1040;
+	width: max-content;
+	max-width: min(320px, 75vw);
+	padding: var(--crm-esp-2) var(--crm-esp-3);
+	border-radius: var(--crm-radio-md);
+	background: var(--crm-texto);
+	color: var(--crm-card);
+	font: normal 400 12px/1.5 var(--font-stack, system-ui, sans-serif);
+	letter-spacing: normal;
+	text-align: left;
+	text-transform: none;
+	white-space: normal;
+	box-shadow: 0 6px 20px rgba(15, 23, 42, 0.22);
+	pointer-events: none;
+}
+.crm-con-ayuda:hover .crm-ayuda-burbuja,
+.crm-ayuda-i:hover .crm-ayuda-burbuja,
+.crm-ayuda-i:focus .crm-ayuda-burbuja { display: block; }

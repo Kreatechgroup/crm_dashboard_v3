@@ -4,6 +4,8 @@
 frappe.provide("crm_tableros");
 
 crm_tableros.esc = (texto) => frappe.utils.escape_html(texto == null ? "" : String(texto));
+// Contador para los id de las explicaciones «i» (aria-describedby).
+crm_tableros.ayudas = 0;
 
 crm_tableros.dinero = (monto, moneda) => format_currency(monto || 0, moneda, 2);
 
@@ -148,6 +150,15 @@ crm_tableros.TableroBase = class TableroBase {
 		const color = sem.color || sem.texto;
 		const extra = color && color !== texto ? `<span class="crm-sr"> · ${this.e(color)}</span>` : "";
 		return `<span class="crm-tag crm-tag-${this.e(sem.clave)} ${chica ? "crm-tag-sm" : ""}">${this.e(texto)}${extra}</span>`;
+	}
+
+	// Explicación de cómo funciona un apartado: un «i» junto al título. Se muestra al pasar el
+	// cursor por el título o el «i», o al enfocarlo con el teclado o tocarlo en el celular.
+	ayuda(texto) {
+		const id = `crm-ayuda-${++crm_tableros.ayudas}`;
+		return `<button type="button" class="crm-ayuda-i" aria-label="${__("Cómo funciona")}" aria-describedby="${id}"><span aria-hidden="true">i</span><span class="crm-ayuda-burbuja" role="tooltip" id="${id}" aria-hidden="true">${this.e(
+			texto
+		)}</span></button>`;
 	}
 
 	html_cargando() {

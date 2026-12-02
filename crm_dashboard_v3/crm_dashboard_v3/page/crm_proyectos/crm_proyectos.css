@@ -223,7 +223,8 @@
 .crm-grupo-cab { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .crm-grupo-cab .crm-badge { align-self: center; }
 .crm-grupo-cab strong { font-size: 13.5px; }
-.crm-grupo-ayuda { font-size: 12px; color: var(--crm-muted); text-wrap: pretty; }
+/* La explicación de cada grupo de «Mi día» sale al pasar el cursor por su título o su «i». */
+.crm-grupo-cab .crm-ayuda-i { align-self: center; margin-left: 0; }
 .crm-grupo-metas { margin: 4px 0 0; font-size: 12px; color: var(--crm-texto-2); }
 /* min(260px, 100%) y minmax(0, 1fr): la rejilla nunca es más ancha que la pantalla (A1). */
 .crm-grupo-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px; margin: 8px 0 4px; }
