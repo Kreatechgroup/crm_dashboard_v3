@@ -247,6 +247,55 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 			self.assertIn("si.company in %(companias)s", query)
 			self.assertEqual(params["companias"], ("Umob", "Grupo"))
 
+	def _facturas_con_casilla(self):
+		"""SINV-1 normal y SINV-2 con la casilla «No suma a la meta» marcada."""
+
+		def sql(query, params, as_dict=False):
+			if "join `tabSales Order`" not in query:
+				return []
+			self.assertIn("custom_no_suma_a_meta", query)
+			comun = dict(company="Umob", customer_name="A", is_return=0, outstanding_amount=0, modelo_orden=PROYECTOS,
+				asesor=SP_PROYECTOS, distribucion=100)
+			return [
+				frappe._dict(name="SINV-1", posting_date=date(2026, 10, 5), base_grand_total=112, sales_order="SO-1", neto=100, no_suma_meta=0, **comun),
+				frappe._dict(name="SINV-2", posting_date=date(2026, 10, 6), base_grand_total=56, sales_order="SO-2", neto=50, no_suma_meta=1, **comun),
+			]
+
+		with (
+			patch.object(ventas, "empresas_de_la_moneda", return_value=["Umob"]),
+			patch.object(ventas, "_tasas_de_comision", return_value={SP_PROYECTOS: 1}),
+			patch.object(ventas, "_columna_no_suma_meta", return_value="ifnull(si.`custom_no_suma_a_meta`, 0)"),
+			patch("frappe.db.sql", side_effect=sql),
+		):
+			filas = ventas.facturas_atribuidas(
+				{SP_PROYECTOS: PROYECTOS}, "asesora@prueba.test", "Umob", date(2026, 10, 1), date(2026, 10, 31), RETAIL
+			)
+			total = ventas.facturado(
+				{SP_PROYECTOS: PROYECTOS}, "asesora@prueba.test", "Umob", date(2026, 10, 1), date(2026, 10, 31), RETAIL
+			)
+		return filas, total
+
+	def test_factura_marcada_no_suma_a_la_meta(self):
+		filas, total = self._facturas_con_casilla()
+		self.assertEqual({f.name: f.cuenta_meta for f in filas}, {"SINV-1": True, "SINV-2": False})
+		self.assertEqual(total["monto"], 100)
+		self.assertEqual(total["facturas"], ["SINV-1"])
+
+	def test_el_consolidado_muestra_las_marcadas_aparte_y_las_comisiona(self):
+		from crm_dashboard_v3.crm_tableros.proyectos import consolidado
+
+		filas, _total = self._facturas_con_casilla()
+		for f in filas:
+			f.asesor_nombre = "Asesora"
+		datos = {"meta": {PROYECTOS: 1000}, "facturas": filas, "facturado_por_mes": {}, "ordenes": [],
+			"cotizaciones_mes": [], "cotizaciones_vigentes": [], "abiertas": [], "creadas": []}
+		with patch.object(consolidado, "_documentos", return_value={}):
+			t = consolidado._tarjeta("Asesora", "EMP-A", [datos], [PROYECTOS, RETAIL], [], _ctx(), detalle=True)
+		total = t["columnas"][consolidado.TOTAL]
+		self.assertEqual((total["facturado"], total["porcentaje"]), (100, 10))
+		self.assertEqual(total["otras"], {"monto": 50, "nombres": ["SINV-2"]})
+		self.assertEqual(t["comision"]["resumen"][consolidado.TOTAL]["cantidad"], 2)
+
 	def test_la_tienda_trae_los_sales_person_de_otras_empresas_de_cada_asesor(self):
 		plus = TABLERO.establecimientos[0]
 
@@ -328,7 +377,7 @@ class TestConsolidadoPorModelo(FrappeTestCase):
 		def factura(modelo, monto):
 			return frappe._dict(
 				name=f"SINV-{modelo}", modelo=modelo, monto=monto, cobrado=monto, distribucion=100,
-				tasa=1, comision=0, comision_futura=0, por_cobrar=0,
+				tasa=1, comision=0, comision_futura=0, por_cobrar=0, cuenta_meta=True,
 			)
 
 		datos = {
