@@ -32,11 +32,19 @@ def empresas_de_la_moneda(company: str) -> list[str]:
 
 
 def facturas_atribuidas(
-	sales_persons: dict[str, str], usuario: str, company: str, desde, hasta, modelo_por_defecto: str
+	sales_persons: dict[str, str],
+	usuario: str,
+	company: str,
+	desde,
+	hasta,
+	modelo_por_defecto: str,
+	sales_persons_meta=None,
 ) -> list[frappe._dict]:
 	"""Una fila por factura y Sales Person (o por factura propia sin orden).
 
 	``company`` es la del tablero: se suman sus ventas y las de las empresas con su moneda.
+	``sales_persons_meta``: los Sales Person cuyas facturas cuentan para la meta; cada fila
+	dice si cuenta (``cuenta_meta``). Sin él, cuentan todas. Las propias sin orden siempre cuentan.
 	"""
 	if not company or not (sales_persons or usuario):
 		return []
@@ -91,7 +99,9 @@ def facturas_atribuidas(
 	filas = []
 	for f in por_orden:
 		modelo = f.modelo_orden or sales_persons.get(f.asesor) or modelo_por_defecto
-		filas.append(_fila(f, modelo, f.asesor, flt(f.distribucion), tasas.get(f.asesor, 0)))
+		fila = _fila(f, modelo, f.asesor, flt(f.distribucion), tasas.get(f.asesor, 0))
+		fila.cuenta_meta = sales_persons_meta is None or f.asesor in sales_persons_meta
+		filas.append(fila)
 	for f in propias:
 		sp = sp_por_modelo.get(modelo_por_defecto)
 		filas.append(_fila(f, modelo_por_defecto, sp, 100, tasas.get(sp, 0), propia=True))
@@ -114,6 +124,7 @@ def _fila(f, modelo, sales_person, distribucion, tasa, propia=False) -> frappe._
 		sales_order=f.get("sales_order"),
 		sales_person=sales_person,
 		propia=propia,
+		cuenta_meta=True,
 		nota_de_credito=bool(f.is_return),
 		distribucion=distribucion,
 		neto=neto,

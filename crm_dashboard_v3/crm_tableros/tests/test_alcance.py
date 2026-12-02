@@ -195,7 +195,8 @@ SP_OTRA_EMPRESA = "Asesor de Proyectos Retail Prueba"
 
 
 class TestVentasEnOtrasEmpresas(FrappeTestCase):
-	"""Las ventas del asesor por otras empresas (p. ej. Grupo Creative) cuentan para su meta."""
+	"""Facturas de los Sales Person del tablero (Proyectos y Retail) cuentan para la meta en
+	cualquier empresa; las de los otros Sales Person del asesor solo se ven en el consolidado."""
 
 	def test_asesor_junta_sus_sales_person_de_otras_empresas(self):
 		plus = TABLERO.establecimientos[0]
@@ -215,7 +216,7 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 		self.assertEqual(ctx.otros_sales_persons, {SP_OTRA_EMPRESA: PROYECTOS})
 		self.assertEqual(set(ctx.como_asesor().sales_persons_de_ventas), {SP_PROYECTOS, SP_RETAIL, SP_OTRA_EMPRESA})
 
-	def test_la_meta_no_suma_la_copia_de_otra_empresa(self):
+	def test_solo_los_sales_person_del_tablero_cuentan_para_la_meta(self):
 		asesor = Asesor(
 			"EMP-A", "Asesora", "asesora@prueba.test", {SP_PROYECTOS: PROYECTOS}, {SP_OTRA_EMPRESA: PROYECTOS}
 		)
@@ -225,7 +226,55 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 		):
 			embudo.meta_y_facturado(asesor, TABLERO, _ctx())
 		self.assertEqual(set(meta.call_args.args[0]), {SP_PROYECTOS})
-		self.assertEqual(set(facturado.call_args.args[0]), {SP_PROYECTOS, SP_OTRA_EMPRESA})
+		self.assertEqual(set(facturado.call_args.args[0]), {SP_PROYECTOS})
+
+	def _facturas(self):
+		"""Una factura de Creucon con el Sales Person de Proyectos y otra con un Sales Person
+		distinto del asesor."""
+
+		def sql(query, params, as_dict=False):
+			if "join `tabSales Order`" not in query:
+				return []
+			return [
+				frappe._dict(name="SINV-1", company="Creucon", posting_date=date(2026, 10, 5), customer_name="A", is_return=0,
+					base_grand_total=112, outstanding_amount=0, sales_order="SO-1", modelo_orden=PROYECTOS,
+					asesor=SP_PROYECTOS, distribucion=100, neto=100),
+				frappe._dict(name="SINV-2", company="Grupo", posting_date=date(2026, 10, 6), customer_name="B", is_return=0,
+					base_grand_total=56, outstanding_amount=0, sales_order="SO-2", modelo_orden=RETAIL,
+					asesor=SP_OTRA_EMPRESA, distribucion=100, neto=50),
+			]
+
+		with (
+			patch.object(ventas, "empresas_de_la_moneda", return_value=["Umob", "Grupo", "Creucon"]),
+			patch.object(ventas, "_tasas_de_comision", return_value={SP_PROYECTOS: 1, SP_OTRA_EMPRESA: 2}),
+			patch("frappe.db.sql", side_effect=sql),
+		):
+			return ventas.facturas_atribuidas(
+				{SP_PROYECTOS: PROYECTOS, SP_OTRA_EMPRESA: PROYECTOS}, "asesora@prueba.test", "Umob",
+				date(2026, 10, 1), date(2026, 10, 31), RETAIL, sales_persons_meta={SP_PROYECTOS},
+			)
+
+	def test_factura_de_otro_sales_person_no_cuenta_para_la_meta(self):
+		filas = {f.name: f for f in self._facturas()}
+		self.assertTrue(filas["SINV-1"].cuenta_meta, "El Sales Person de Proyectos cuenta aunque la factura sea de Creucon")
+		self.assertFalse(filas["SINV-2"].cuenta_meta)
+
+	def test_el_consolidado_muestra_las_otras_aparte_y_las_comisiona(self):
+		from crm_dashboard_v3.crm_tableros.proyectos import consolidado
+
+		filas = self._facturas()
+		for f in filas:
+			f.asesor_nombre = "Asesora"
+		datos = {"meta": {PROYECTOS: 1000}, "facturas": filas, "facturado_por_mes": {}, "ordenes": [],
+			"cotizaciones_mes": [], "cotizaciones_vigentes": [], "abiertas": [], "creadas": []}
+		with patch.object(consolidado, "_documentos", return_value={}):
+			t = consolidado._tarjeta("Asesora", "EMP-A", [datos], [PROYECTOS, RETAIL], [], _ctx(), detalle=True)
+		total = t["columnas"][consolidado.TOTAL]
+		self.assertEqual(total["facturado"], 100)
+		self.assertEqual(total["porcentaje"], 10)
+		self.assertEqual(total["otras"], {"monto": 50, "nombres": ["SINV-2"]})
+		self.assertEqual(t["comision"]["resumen"][consolidado.TOTAL]["cantidad"], 2)
+		self.assertEqual({f["factura"]: f["cuenta_meta"] for f in t["comision"]["filas"]}, {"SINV-1": True, "SINV-2": False})
 
 	def test_las_facturas_se_buscan_en_las_empresas_de_la_misma_moneda(self):
 		consultas = []
@@ -255,6 +304,8 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 				return [
 					frappe._dict(name=SP_PROYECTOS, employee="EMP-A", establecimiento=plus),
 					frappe._dict(name=SP_OTRA_EMPRESA, employee="EMP-A", establecimiento=None),
+					# Sales Person ligado solo por su usuario (otro empleado o sin empleado).
+					frappe._dict(name="Asesor Retail Por Usuario", employee=None, user="asesora@prueba.test", establecimiento="Otra tienda"),
 				]
 			return {
 				"Sales Person": [frappe._dict(name=SP_PROYECTOS, employee="EMP-A")],
@@ -265,7 +316,7 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 		with patch("frappe.get_all", side_effect=get_all):
 			asesores = contexto.asesores_de_tienda(TABLERO, plus)
 		self.assertEqual(asesores[0].sales_persons, {SP_PROYECTOS: PROYECTOS})
-		self.assertEqual(asesores[0].otros_sales_persons, {SP_OTRA_EMPRESA: PROYECTOS})
+		self.assertEqual(set(asesores[0].otros_sales_persons), {SP_OTRA_EMPRESA, "Asesor Retail Por Usuario"})
 
 
 def _op(name, monto, modelo=PROYECTOS, usuario="asesora@prueba.test", dias=20):
@@ -328,7 +379,7 @@ class TestConsolidadoPorModelo(FrappeTestCase):
 		def factura(modelo, monto):
 			return frappe._dict(
 				name=f"SINV-{modelo}", modelo=modelo, monto=monto, cobrado=monto, distribucion=100,
-				tasa=1, comision=0, comision_futura=0, por_cobrar=0,
+				tasa=1, comision=0, comision_futura=0, por_cobrar=0, cuenta_meta=True,
 			)
 
 		datos = {

@@ -89,10 +89,13 @@ def _revision_pos(usuarios, t, ctx) -> dict[str, str]:
 
 
 def meta_y_facturado(asesor, t, ctx) -> dict:
-	"""Meta y facturado del mes del asesor: Σ de todos sus Sales Person, y separado por modelo."""
+	"""Meta y facturado del mes del asesor: Σ de sus Sales Person del tablero (Proyectos y
+	Retail), y separado por modelo. Cuentan las facturas donde aparece uno de esos Sales Person,
+	sea cual sea la empresa o el establecimiento de la factura, y las que creó sin orden. Las de
+	sus otros Sales Person no cuentan para la meta (se ven en el consolidado)."""
 	meta = metas.meta_por_modelo(asesor.sales_persons, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
 	fact = ventas.facturado(
-		asesor.sales_persons_de_ventas, asesor.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
+		asesor.sales_persons, asesor.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
 	)
 	return {
 		"asesor": asesor.nombre,
