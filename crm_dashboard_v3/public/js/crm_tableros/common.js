@@ -628,7 +628,7 @@ crm_tableros.VistasDelMes = (Base) =>
 				const td = k === c.total ? "crm-td-total" : "";
 				const contenido = `<strong>${this.e(v)}</strong><span>${this.e(sub || "")}</span>`;
 				if (!campo) return `<td class="${td}"><div class="crm-celda-plana">${contenido}</div></td>`;
-				if (detalle && ["facturas", "ordenes", "cotizado", "vigentes"].includes(campo)) {
+				if (detalle && ["facturas", "otras", "ordenes", "cotizado", "vigentes"].includes(campo)) {
 					const on = this.estado.det && this.estado.det.tarjeta === i && this.estado.det.modelo === k && this.estado.det.tipo === campo;
 					return `<td class="${td}"><button type="button" class="crm-celda" aria-pressed="${!!on}" title="${__("Ver los documentos")}"
 						data-accion="documentos" data-tarjeta="${i}" data-modelo="${this.e(k)}" data-tipo="${campo}">${contenido}</button></td>`;
@@ -639,7 +639,16 @@ crm_tableros.VistasDelMes = (Base) =>
 			const filas = [
 				[__("Meta del mes"), (k, x) => celda(k, null, this.dinero(x.meta))],
 				[__("Facturado"), (k, x) => celda(k, "facturas", this.dinero(x.facturado), __("{0} · {1}%", [crm_tableros.plural(x.facturas.length, __("factura"), __("facturas")), x.porcentaje]), "Sales Invoice")],
-				[__("Órdenes de venta del mes"), (k, x) => celda(k, "ordenes", this.dinero(x.ordenes.monto), crm_tableros.plural(x.ordenes.nombres.length, __("orden"), __("órdenes")), "Sales Order")],
+				// Facturas marcadas «No suma a la meta»: se comisionan, no suman al avance.
+			...(claves.some((k) => t.columnas[k].otras.nombres.length)
+				? [
+						[
+							__("No suman a la meta (marcadas en la factura)"),
+							(k, x) => celda(k, "otras", this.dinero(x.otras.monto), crm_tableros.plural(x.otras.nombres.length, __("factura"), __("facturas")), "Sales Invoice"),
+						],
+				  ]
+				: []),
+			[__("Órdenes de venta del mes"), (k, x) => celda(k, "ordenes", this.dinero(x.ordenes.monto), crm_tableros.plural(x.ordenes.nombres.length, __("orden"), __("órdenes")), "Sales Order")],
 				[__("Cotizado en el mes"), (k, x) => celda(k, "cotizado", this.dinero(x.cotizado.monto), crm_tableros.plural(x.cotizado.nombres.length, __("cotización"), __("cotizaciones")), "Quotation")],
 				[__("Cotizaciones vigentes"), (k, x) => celda(k, "vigentes", this.dinero(x.vigentes.monto), crm_tableros.plural(x.vigentes.nombres.length, __("abierta"), __("abiertas")), "Quotation")],
 				[__("Oportunidades abiertas"), (k, x) => celda(k, "abiertas", String(x.abiertas.cantidad), "", "Opportunity")],
@@ -726,7 +735,8 @@ crm_tableros.VistasDelMes = (Base) =>
 												(f) => `
 							<tr>
 								<td class="crm-izq"><a class="crm-mono" href="/app/sales-invoice/${encodeURIComponent(f.factura)}"><strong>${this.e(f.factura)}</strong></a>
-									<span class="crm-formula">${this.e(this.fecha(f.fecha))}${f.nota_de_credito ? " · " + __("nota de crédito") : ""}${f.propia ? " · " + __("sin orden") : ""}</span></td>
+									<span class="crm-formula">${this.e(this.fecha(f.fecha))}${f.nota_de_credito ? " · " + __("nota de crédito") : ""}${f.propia ? " · " + __("sin orden") : ""}</span>
+								${f.cuenta_meta ? "" : `<span class="crm-formula crm-cons-otra">${__("No suma a la meta (marcada en la factura)")}</span>`}</td>
 								${con_asesor ? `<td class="crm-izq">${this.e(f.asesor)}</td>` : ""}
 								<td class="crm-izq">${this.e(f.cliente)}</td>
 								<td>${this.e(this.dinero(f.neto))}</td><td>${this.e(this.dinero(f.gran_total))}</td><td>${this.e(this.dinero(f.saldo))}</td>
@@ -810,10 +820,17 @@ crm_tableros.VistasDelMes = (Base) =>
 			const t = c.tarjetas[det.tarjeta];
 			if (!t || !t.documentos) return "";
 			const docs = t.documentos;
-			const fuente = { facturas: docs.facturas, ordenes: docs.ordenes, cotizado: docs.cotizaciones_mes, vigentes: docs.cotizaciones_vigentes };
-			const titulos = { facturas: __("Facturas"), ordenes: __("Órdenes de venta"), cotizado: __("Cotizaciones del mes"), vigentes: __("Cotizaciones vigentes") };
+			const fuente = {
+				facturas: docs.facturas.filter((x) => x.cuenta_meta),
+				otras: docs.facturas.filter((x) => !x.cuenta_meta),
+				ordenes: docs.ordenes,
+				cotizado: docs.cotizaciones_mes,
+				vigentes: docs.cotizaciones_vigentes,
+			};
+			const titulos = { facturas: __("Facturas"), otras: __("No suman a la meta"), ordenes: __("Órdenes de venta"), cotizado: __("Cotizaciones del mes"), vigentes: __("Cotizaciones vigentes") };
 			const ayudas = {
 				facturas: __("Facturas del mes atribuidas al asesor por la tabla Comisiones Asesor de su orden de venta (con su % de distribución), más las que creó el asesor sin orden de venta, también en otras empresas (p. ej. Grupo Creative). Son las que cuentan para la meta."),
+				otras: __("Facturas del mes con la casilla «No suma a la meta» marcada. Se comisionan y se muestran para revisarlas, pero no cuentan para la meta."),
 				ordenes: __("Órdenes de venta del mes separadas por su modelo de venta. Una orden cuenta para la meta cuando se factura."),
 				cotizado: __("Cotizaciones enviadas en el mes, con su estado actual y la oportunidad de la que vienen."),
 				vigentes: __("Cotizaciones abiertas y vigentes hoy: lo que todavía puede convertirse en orden."),
@@ -823,16 +840,16 @@ crm_tableros.VistasDelMes = (Base) =>
 			const chip = (nombre, tipo) =>
 				nombre ? `<a class="crm-doc crm-doc-${tipo}" href="/app/${ruta[tipo]}/${encodeURIComponent(nombre)}">${this.e(nombre)}</a>` : "";
 			const estados_cot = { Open: __("Abierta"), Expired: __("Vencida"), Ordered: __("Con orden de venta"), "Partially Ordered": __("Con orden parcial"), Lost: __("Perdida") };
-			const tipo_doc = { facturas: "inv", ordenes: "so", cotizado: "qt", vigentes: "qt" }[det.tipo];
+			const tipo_doc = { facturas: "inv", otras: "inv", ordenes: "so", cotizado: "qt", vigentes: "qt" }[det.tipo];
 			const fila = (x) => {
 				let enlaces = "";
 				let estado = "";
 				let tono = "gris";
 				let nota = "";
-				if (det.tipo === "facturas") {
+				if (det.tipo === "facturas" || det.tipo === "otras") {
 					enlaces = chip(x.oportunidad, "op") + chip(x.cotizacion, "qt") + chip(x.orden, "so");
-					estado = __("Cuenta para la meta");
-					tono = "verde";
+					estado = x.cuenta_meta ? __("Cuenta para la meta") : __("No cuenta para la meta");
+					tono = x.cuenta_meta ? "verde" : "gris";
 					nota = x.propia
 						? __("Sin orden de venta: la creó el asesor")
 						: __("Orden de venta {0}", [x.modelo]) + (x.distribucion !== 100 ? " · " + __("{0}% de distribución", [x.distribucion]) : "");
@@ -878,6 +895,7 @@ crm_tableros.VistasDelMes = (Base) =>
 				.join("");
 			const modelos = [[c.total, __("{0} (separados)", [this.texto_modelos()])]].concat(c.modelos.map((m) => [m, __("Solo {0}", [m])]));
 			const tabs = Object.keys(titulos)
+				.filter((k) => k !== "otras" || fuente.otras.length)
 				.map(
 					(k) =>
 						`<button type="button" role="tab" class="crm-pildora crm-pildora-oscura crm-pildora-sm" aria-selected="${det.tipo === k}" aria-pressed="${det.tipo === k}"

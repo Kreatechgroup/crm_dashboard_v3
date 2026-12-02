@@ -380,9 +380,14 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 
 	por_asesor = {}
 	for a in asesores:
-		facturas = ventas.facturas_atribuidas(
-			a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
-		)
+		# Para la meta no cuentan las facturas marcadas «No suma a la meta».
+		facturas = [
+			f
+			for f in ventas.facturas_atribuidas(
+				a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
+			)
+			if f.cuenta_meta
+		]
 		meta = sum(metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company).values())
 		por_asesor[a.usuario] = {"facturado": sum(f.monto for f in facturas), "facturas": sorted({f.name for f in facturas}), "meta": meta}
 

@@ -44,6 +44,9 @@ def construir(t, ctx, asesores: list) -> dict:
 		for f in ventas.facturas_atribuidas(
 			a.sales_persons_de_ventas, a.usuario, ctx.company, inicio, ctx.hasta, t.modelo_por_defecto
 		):
+			# Como la meta: sin las facturas marcadas «No suma a la meta».
+			if not f.cuenta_meta:
+				continue
 			mes = f.fecha.strftime("%Y-%m")
 			facturado[mes] += f.monto
 			fac_nombres[mes].add(f.name)

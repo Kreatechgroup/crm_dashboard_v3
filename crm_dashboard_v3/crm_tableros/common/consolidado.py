@@ -55,6 +55,7 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 	# Documentos del asesor: los de su usuario y los del «User» de sus Sales Person.
 	usuarios = a.usuarios
 	# Ventas: con los Sales Person del asesor en todas las empresas; meta: solo los del tablero.
+	# Las facturas marcadas «No suma a la meta» se ven y se comisionan, pero no suman al avance.
 	sps = a.sales_persons_de_ventas
 	filas_hist = ventas.facturas_atribuidas(sps, a.usuario, ctx.company, inicio_hist, ctx.hasta, t.modelo_por_defecto)
 	ordenes = consultas.ordenes_del_periodo(
@@ -69,7 +70,7 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 	return {
 		"meta": metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company),
 		"facturas": [f for f in filas_hist if ctx.desde <= f.fecha <= ctx.hasta],
-		"facturado_por_mes": ventas.por_mes(filas_hist),
+		"facturado_por_mes": ventas.por_mes([f for f in filas_hist if f.cuenta_meta]),
 		"ordenes": ordenes,
 		"cotizaciones_mes": consultas.cotizaciones_del_periodo(usuarios, t, ctx.company, ctx.desde, ctx.hasta),
 		"cotizaciones_vigentes": consultas.cotizaciones_vigentes(usuarios, t, ctx.company, ctx.hoy),
@@ -104,7 +105,9 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 
 	columnas = {}
 	for modelo in modelos + [TOTAL]:
-		facturas = de(junta["facturas"], modelo)
+		todas = de(junta["facturas"], modelo)
+		facturas = [x for x in todas if x.cuenta_meta]
+		otras = [x for x in todas if not x.cuenta_meta]
 		ordenes = de(junta["ordenes"], modelo)
 		cot_mes = de(junta["cotizaciones_mes"], modelo, "sales_model")
 		cot_vig = de(junta["cotizaciones_vigentes"], modelo, "sales_model")
@@ -119,6 +122,8 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 			# Al filtrar «Solo Proyectos» o «Solo Retail», la etiqueta usa el avance de esa meta.
 			"estado": ritmo(f, m, ctx.fraccion_del_mes),
 			"facturas": sorted({x.name for x in facturas}),
+			# Facturas marcadas «No suma a la meta»: se comisionan, no cuentan para el avance.
+			"otras": {"monto": _suma(otras), "nombres": sorted({x.name for x in otras})},
 			"ordenes": {"monto": _suma(ordenes), "nombres": sorted({x.name for x in ordenes})},
 			"cotizado": {"monto": _suma(cot_mes, "base_net_total"), "nombres": [x.name for x in cot_mes]},
 			"vigentes": {"monto": _suma(cot_vig, "base_net_total"), "nombres": [x.name for x in cot_vig]},
@@ -179,6 +184,8 @@ def _comision(facturas, modelos, con_filas: bool) -> dict:
 				"modelo": f.modelo,
 				"nota_de_credito": f.nota_de_credito,
 				"propia": f.propia,
+				"cuenta_meta": f.cuenta_meta,
+				"sales_person": f.sales_person,
 				"neto": f.neto,
 				"gran_total": f.gran_total,
 				"saldo": f.saldo,
@@ -225,6 +232,8 @@ def _documentos(junta) -> dict:
 				"modelo": f.modelo,
 				"distribucion": f.distribucion,
 				"propia": f.propia,
+				"cuenta_meta": f.cuenta_meta,
+				"sales_person": f.sales_person,
 				"nota_de_credito": f.nota_de_credito,
 				"oportunidad": oportunidad,
 				"cotizacion": cotizacion,

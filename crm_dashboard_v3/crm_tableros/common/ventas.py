@@ -22,7 +22,7 @@ los datos de esas facturas, que se abren luego en ERPNext con sus permisos norma
 from collections import defaultdict
 
 import frappe
-from frappe.utils import flt, getdate
+from frappe.utils import cint, flt, getdate
 
 
 def empresas_de_la_moneda(company: str) -> list[str]:
@@ -31,13 +31,27 @@ def empresas_de_la_moneda(company: str) -> list[str]:
 	return frappe.get_all("Company", filters={"default_currency": moneda}, pluck="name") or [company]
 
 
+# Casilla de Sales Invoice: la factura no suma al avance de la meta (sí se comisiona).
+CAMPO_NO_SUMA_META = "custom_no_suma_a_meta"
+
+
+def _columna_no_suma_meta() -> str:
+	"""Expresión SQL de la casilla; 0 si el campo aún no existe (antes de bench migrate)."""
+	if frappe.db.has_column("Sales Invoice", CAMPO_NO_SUMA_META):
+		return f"ifnull(si.`{CAMPO_NO_SUMA_META}`, 0)"
+	return "0"
+
+
 def facturas_atribuidas(
 	sales_persons: dict[str, str], usuario: str, company: str, desde, hasta, modelo_por_defecto: str
 ) -> list[frappe._dict]:
 	"""Una fila por factura y Sales Person (o por factura propia sin orden).
 
 	``company`` es la del tablero: se suman sus ventas y las de las empresas con su moneda.
+	Cada fila dice si cuenta para la meta (``cuenta_meta``): no cuenta si la factura tiene
+	marcada la casilla «No suma a la meta».
 	"""
+	no_suma = _columna_no_suma_meta()
 	if not company or not (sales_persons or usuario):
 		return []
 	params = {
@@ -50,7 +64,7 @@ def facturas_atribuidas(
 	por_orden = frappe.db.sql(
 		"""
 		select si.name, si.company, si.posting_date, si.customer_name, si.is_return,
-			si.base_grand_total, si.outstanding_amount,
+			si.base_grand_total, si.outstanding_amount, {no_suma} as no_suma_meta,
 			so.name as sales_order, so.sales_model_1 as modelo_orden,
 			ca.asesor, ca.distribucion,
 			sum(sii.base_net_amount) as neto
@@ -63,14 +77,15 @@ def facturas_atribuidas(
 			and si.posting_date between %(desde)s and %(hasta)s
 			and ca.asesor in %(sps)s
 		group by si.name, so.name, ca.name
-		""",
+		""".format(no_suma=no_suma),
 		params,
 		as_dict=True,
 	)
 	propias = frappe.db.sql(
 		"""
 		select si.name, si.company, si.posting_date, si.customer_name, si.is_return,
-			si.base_grand_total, si.outstanding_amount, si.base_net_total as neto
+			si.base_grand_total, si.outstanding_amount, si.base_net_total as neto,
+			{no_suma} as no_suma_meta
 		from `tabSales Invoice` si
 		where si.docstatus = 1 and si.company in %(companias)s
 			and si.posting_date between %(desde)s and %(hasta)s
@@ -79,7 +94,7 @@ def facturas_atribuidas(
 				select 1 from `tabSales Invoice Item` x
 				where x.parent = si.name and ifnull(x.sales_order, '') != ''
 			)
-		""",
+		""".format(no_suma=no_suma),
 		params,
 		as_dict=True,
 	)
@@ -114,6 +129,7 @@ def _fila(f, modelo, sales_person, distribucion, tasa, propia=False) -> frappe._
 		sales_order=f.get("sales_order"),
 		sales_person=sales_person,
 		propia=propia,
+		cuenta_meta=not cint(f.get("no_suma_meta")),
 		nota_de_credito=bool(f.is_return),
 		distribucion=distribucion,
 		neto=neto,
@@ -141,8 +157,9 @@ def _tasas_de_comision(sales_persons: list[str]) -> dict[str, float]:
 
 
 def facturado(sales_persons: dict[str, str], usuario: str, company: str, desde, hasta, modelo_por_defecto: str) -> dict:
-	"""Total facturado del periodo y las facturas que lo forman."""
-	filas = facturas_atribuidas(sales_persons, usuario, company, desde, hasta, modelo_por_defecto)
+	"""Total facturado del periodo para la meta y las facturas que lo forman (sin las marcadas
+	«No suma a la meta»)."""
+	filas = [f for f in facturas_atribuidas(sales_persons, usuario, company, desde, hasta, modelo_por_defecto) if f.cuenta_meta]
 	return {"monto": sum(f.monto for f in filas), "facturas": sorted({f.name for f in filas}), "filas": filas}
 
 

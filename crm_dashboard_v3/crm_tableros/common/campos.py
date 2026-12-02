@@ -16,11 +16,25 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_PROXIMO_PASO,
 )
 from crm_dashboard_v3.crm_tableros.common.tableros import valores_de_etapa
+from crm_dashboard_v3.crm_tableros.common.ventas import CAMPO_NO_SUMA_META
 
 
 def definicion_campos() -> dict:
 	# La etapa es embudo_state_v2 (campo existente); aquí solo los campos nuevos.
 	return {
+		"Sales Invoice": [
+			{
+				"fieldname": CAMPO_NO_SUMA_META,
+				"label": "No suma a la meta",
+				"fieldtype": "Check",
+				"default": "0",
+				"insert_after": "no_calcular_comisiones",
+				# En el apartado Sales Team, junto a «No calcular comisiones». Se marca también en
+				# facturas ya enviadas, sin cancelarlas.
+				"allow_on_submit": 1,
+				"description": "Marcada: la factura no cuenta para el avance de la meta del asesor en los tableros CRM (sí se ve y se comisiona en el consolidado).",
+			},
+		],
 		"Opportunity": [
 			{
 				"fieldname": CAMPO_FECHA_RETOMAR,
