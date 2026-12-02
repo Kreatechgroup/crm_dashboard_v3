@@ -794,10 +794,9 @@ class TableroProyectos extends BaseProyectos {
 				const tono = g.cantidad ? g.tono : "verde";
 				return `
 					<div class="crm-grupo crm-grupo-${this.e(tono)}">
-						<div class="crm-grupo-cab">
+						<div class="crm-grupo-cab crm-con-ayuda">
 							<span class="crm-badge crm-badge-${this.e(tono)}">${this.e(g.cantidad)}</span>
-							<strong>${this.e(g.titulo)}</strong>
-							<span class="crm-grupo-ayuda">· ${this.e(ayuda)}</span>
+							<strong>${this.e(g.titulo)}</strong>${this.ayuda(ayuda)}
 						</div>
 						${this.html_avance_metas(g)}
 						${g.cantidad ? `<div class="crm-grupo-items">${items}</div>${mas}` : `<div class="crm-al-dia">${__("Todo al día.")}</div>`}
