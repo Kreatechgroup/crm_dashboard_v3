@@ -1,10 +1,13 @@
 """Workflow compartido y migración de etapas: reglas puras, sin escribir en la base."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from crm_dashboard_v3.crm_tableros.common.etapas import CAMPO_ETAPA
-from crm_dashboard_v3.crm_tableros.migracion import etapas_tablero, scripts_erp, workflow
+from crm_dashboard_v3.crm_tableros.common import api
+from crm_dashboard_v3.crm_tableros.migracion import etapas_tablero, scripts_erp, todos, workflow
 from crm_dashboard_v3.crm_tableros.proyectos.config import TABLERO
 
 
@@ -114,3 +117,59 @@ class TestCambiosEnScriptsDelERP(FrappeTestCase):
 		nuevo = scripts_erp._filtro_nuevo(filtro)
 		self.assertIn("4 · Negociación", nuevo)
 		self.assertIsNone(scripts_erp._filtro_nuevo(nuevo))
+
+
+class TestToDosAutomaticos(FrappeTestCase):
+	"""Criterio 5: los ToDo automáticos dejan de crearse en las oportunidades de los tableros."""
+
+	SCRIPT = (
+		"after_save() {\r\n    assignUser(cur_frm.doc.owner, cur_frm.doc.nombre, null, null);\r\n}\r\n\r\n"
+		"function assignUser(as_to, description, date, priority) {\r\n\r\n    if (isAssigned(as_to)) {\r\n"
+		"        return;\r\n    }\r\n    frappe.call({});\r\n}\r\n\r\nfunction shareUser(u) {\r\n}"
+	)
+
+	def test_condiciona_solo_la_funcion_que_asigna(self):
+		nuevo = todos.script_nuevo(self.SCRIPT)
+		self.assertIn(todos.MARCA, nuevo)
+		self.assertIn("crm_tableros.common.api.es_de_tablero", nuevo)
+		self.assertIn("function _crm_assignUser(as_to, description, date, priority) {", nuevo)
+		# Las llamadas y el resto del script no cambian.
+		self.assertIn("assignUser(cur_frm.doc.owner, cur_frm.doc.nombre, null, null);", nuevo)
+		self.assertIn("function shareUser(u) {", nuevo)
+		self.assertIsNone(todos.script_nuevo(nuevo))
+
+	def test_revertir_deja_el_script_como_estaba(self):
+		self.assertEqual(todos.script_original(todos.script_nuevo(self.SCRIPT)), self.SCRIPT)
+		self.assertIsNone(todos.script_original(self.SCRIPT))
+
+	def test_sin_funcion_o_repetida_no_cambia(self):
+		self.assertIsNone(todos.script_nuevo("function otra() {}"))
+		doble = self.SCRIPT + "\nfunction assignUser(as_to, description, date, priority) {}"
+		self.assertIsNone(todos.script_nuevo(doble))
+
+	def test_asignados_como_los_deja_frappe(self):
+		self.assertEqual(todos.asignados(["a@x.com", "b@x.com"]), '["b@x.com", "a@x.com"]')
+		self.assertEqual(todos.asignados([]), "[]")
+
+	def test_solo_todos_automaticos_de_oportunidades_de_los_tableros(self):
+		with patch.object(todos.frappe.db, "sql", return_value=[]) as sql:
+			todos.a_cerrar()
+		consulta, valores = sql.call_args.args
+		self.assertIn("t.reference_type = 'Opportunity' and t.status = 'Open'", consulta)
+		self.assertIn("t.description like %s or t.assignment_rule = %s", consulta)
+		self.assertEqual(valores[:2], [f"%{todos.TEXTO_ASIGNACION}%", todos.REGLA])
+		for tienda in ("Plus Fontabella Importado", "Abito Fontabella", "Grupo Creative"):
+			self.assertIn(tienda, valores)
+		self.assertEqual(consulta.count("%s"), len(valores))
+
+	def test_es_de_tablero(self):
+		plus = frappe._dict(sales_model="Proyectos", establecimiento_lista="Plus Fontabella Importado")
+		otra = frappe._dict(sales_model="Proyectos", establecimiento_lista="Creative Mobiliario")
+		for doc, esperado in ((plus, True), (otra, False)):
+			doc.check_permission = lambda _p: None
+			with patch.object(api.frappe, "get_doc", return_value=doc):
+				self.assertIs(api.es_de_tablero("OPTY-1"), esperado)
+
+	def test_aplicar_exige_confirmar(self):
+		self.assertRaises(frappe.ValidationError, todos.aplicar)
+		self.assertRaises(frappe.ValidationError, todos.revertir)
