@@ -47,6 +47,14 @@ def como_descartar(nombre: str) -> dict:
 	return {"pedir_motivo": True, "motivos": acciones.motivos_de_perdida(t.etapas)}
 
 
+@frappe.whitelist()
+def es_de_tablero(nombre: str) -> bool:
+	"""Si la oportunidad es de un tablero CRM (Client Script Opportunity-Client, asignaciones)."""
+	doc = frappe.get_doc("Opportunity", nombre)
+	doc.check_permission("read")
+	return tableros.tablero_de_oportunidad(doc) is not None
+
+
 @frappe.whitelist(methods=["POST"])
 def descartar_oportunidad(nombre: str, motivo: str, detalle: str | None = None) -> dict:
 	"""«Descartar» en una oportunidad de tablero: la da por perdida con un motivo válido."""
