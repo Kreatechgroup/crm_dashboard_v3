@@ -693,6 +693,7 @@ crm_tableros.VistasDelMes = (Base) =>
 				<div class="crm-cons-tarjeta ${t.es_tienda ? "crm-cons-tarjeta-tienda" : ""}">
 					<div class="crm-cons-tarjeta-cab"><strong>${this.e(t.nombre)}</strong>${this.tag(estado, texto_estado)}${abrir}</div>
 					${t.avance ? crm_tableros.html_avance(t.avance, t.nombre, (m) => this.dinero(m)) : ""}
+					${t.puntualidad ? crm_tableros.html_puntualidad(t.puntualidad, t.nombre) : ""}
 					${tabla}
 					${this.html_comision(t, i, cabeza)}
 					${this.html_barras_cons(t)}
@@ -1012,6 +1013,55 @@ crm_tableros.VistasDelMes = (Base) =>
 // Azul: facturado hasta la meta; naranja: lo que pasa de la meta. Marcas en la meta y en el
 // doble de la meta. Cada color va con su texto.
 // ----------------------------------------------------------------------
+// Puntualidad del mes (common/puntualidad.py): resumen y días con incidencia del reporte de RR. HH.
+crm_tableros.html_puntualidad = (p, nombre) => {
+	const e = crm_tableros.esc;
+	const fecha = (f) => (f ? frappe.datetime.str_to_user(f) : "");
+	const titulo = `<div class="crm-kpi-titulo">${e(__("Puntualidad del mes · {0}", [nombre]))}</div>`;
+	const abrir = p.puede_abrir && p.url
+		? `<a class="crm-pu-abrir" href="${e(p.url)}" target="_blank" rel="noopener">${__("Abrir reporte completo")}</a>`
+		: "";
+	let cuerpo;
+	if (p.error) {
+		cuerpo = `<p class="crm-kpi-pie">${e(p.error)}</p>`;
+	} else if (p.sin_horario) {
+		cuerpo = `<p class="crm-kpi-pie">${e(__("Sin horario asignado para este periodo en «Horario Asesor»."))}</p>`;
+	} else {
+		// El color acompaña al texto: un conteo en cero no se pinta aunque el reporte lo marque en rojo.
+		const chips = p.resumen
+			.map((s) => {
+				const valor = s.tipo === "Percent" ? `${s.valor}%` : s.valor;
+				const color = s.tipo === "Percent" || Number(s.valor) > 0 ? s.indicador : "";
+				return `<div class="crm-pu-chip ${color ? `crm-pu-${e(color)}` : ""}"><span>${e(s.etiqueta)}</span><strong>${e(valor)}</strong></div>`;
+			})
+			.join("");
+		const dias = p.incidencias.length
+			? `<details class="crm-av-detalle">
+				<summary>${e(__("Ver días con incidencia ({0})", [p.incidencias.length]))}</summary>
+				<table class="crm-tabla">
+					<thead><tr><th>${__("Fecha")}</th><th>${__("Entrada")}</th><th>${__("Salida")}</th><th class="crm-der">${__("Min. tarde")}</th><th>${__("Incidencias")}</th></tr></thead>
+					<tbody>${p.incidencias
+						.map(
+							(d) => `<tr>
+						<td>${e(fecha(d.fecha))} <small>${e(d.dia)}</small></td>
+						<td>${e(d.entrada_prog)} → ${e(d.entrada_real)}</td>
+						<td>${e(d.salida_prog)} → ${e(d.salida_real)}</td>
+						<td class="crm-der crm-num">${e(d.min_tarde || "")}</td>
+						<td>${e(d.incidencias)}</td></tr>`
+						)
+						.join("")}</tbody>
+				</table>
+			</details>`
+			: `<p class="crm-kpi-pie">${__("Sin incidencias en el periodo.")}</p>`;
+		cuerpo = `<div class="crm-pu-chips">${chips}</div>${dias}`;
+	}
+	return `
+		<section class="crm-card crm-puntualidad" aria-label="${e(__("Puntualidad de {0}", [nombre]))}">
+			<div class="crm-av-cabeza">${titulo}<span class="crm-kpi-pie">${e(__("Del {0} al {1}", [fecha(p.desde), fecha(p.hasta)]))} ${abrir}</span></div>
+			${cuerpo}
+		</section>`;
+};
+
 crm_tableros.html_avance = (av, nombre, dinero) => {
 	const e = crm_tableros.esc;
 	const pct = (n) => (n == null ? "—" : `${Math.round(n)}%`);

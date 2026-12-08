@@ -1004,3 +1004,18 @@ button.crm-kpi-valor:hover,
 .crm-av-detalle { margin-top: 12px; }
 .crm-av-detalle summary { cursor: pointer; color: var(--crm-acento); font-weight: 600; }
 .crm-cons-tarjeta .crm-avance { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
+
+/* Puntualidad del mes en el Consolidado (reporte de RR. HH., common/puntualidad.py). */
+.crm-cons-tarjeta .crm-puntualidad { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
+.crm-pu-abrir { margin-left: 8px; color: var(--crm-acento); font-weight: 600; }
+.crm-pu-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.crm-pu-chip { display: flex; flex-direction: column; gap: 2px; min-width: 120px; padding: 6px 10px; border-radius: 8px; background: var(--crm-sutil); border: 1px solid var(--crm-borde-suave); color: var(--crm-texto-2); }
+.crm-pu-chip span { font-size: 12px; color: var(--crm-muted); }
+.crm-pu-chip strong { font-size: 16px; }
+.crm-pu-green { background: var(--crm-verde-suave); border-color: var(--crm-verde-bg); }
+.crm-pu-green strong { color: var(--crm-verde-tx); }
+.crm-pu-red { background: var(--crm-rojo-suave); border-color: var(--crm-rojo-borde); }
+.crm-pu-red strong { color: var(--crm-rojo-tx); }
+.crm-pu-orange { background: var(--crm-ambar-bg); border-color: var(--crm-ambar-bg); }
+.crm-pu-orange strong { color: var(--crm-ambar-tx); }
+.crm-pu-blue strong { color: var(--crm-retail-tx); }
