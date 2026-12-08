@@ -108,7 +108,7 @@ def meta_y_facturado(asesor, t, ctx) -> dict:
 		"facturado": fact["monto"],
 		"facturas": fact["facturas"],
 		"filas": fact["filas"],
-		"todas": fact["todas"],
+		"todas": fact.get("todas", fact["filas"]),
 		"meta_por_modelo": meta,
 		"metas": vigentes,
 	}
