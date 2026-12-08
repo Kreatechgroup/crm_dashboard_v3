@@ -13,7 +13,7 @@ Retail y System Manager eligen la tienda. La meta de la tienda es la del Sales P
 ventas propias, sin meta individual.
 """
 
-from crm_dashboard_v3.crm_tableros.common.etapas import ConfigModelo, Etapa
+from crm_dashboard_v3.crm_tableros.common.etapas import CAMPO_PRESUPUESTO, ConfigModelo, Etapa
 from crm_dashboard_v3.crm_tableros.common.tableros import ConfigTablero
 
 RETAIL = "Retail"
@@ -21,7 +21,7 @@ ABITO_GT = "Abito Fontabella"
 ABITO_PA = "Grupo Creative"
 
 # Cotizada → Seguimiento (máx. 14 días) → Ganada o Perdida + motivo (especificación Retail, §5).
-# Obligatorios: opportunity_amount > 0, expected_closing (por defecto hoy + 14 días) y motivo al perder.
+# Obligatorios: monto > 0 (presupuesto declarado u opportunity_amount), expected_closing (por defecto hoy + 14 días) y motivo al perder.
 ETAPAS = ConfigModelo(
 	nombre="CRM Retail",
 	etapas=(
@@ -97,7 +97,8 @@ ETAPAS = ConfigModelo(
 	dias_amarillo_max=7,
 	motivos_perdida_excluidos=("Especificar motivo",),
 	motivo_descartada="No calificó",
-	campos_monto=("opportunity_amount",),
+	# Presupuesto primero: es el que llenan los asesores en el formulario y en el CRM Dashboard V2.
+	campos_monto=(CAMPO_PRESUPUESTO, "opportunity_amount"),
 	campos_fecha_cierre=("expected_closing",),
 	# Especificación Retail §5: monto > 0 y expected_closing obligatorios, por defecto hoy + 14.
 	dias_cierre_por_defecto=14,
