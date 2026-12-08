@@ -159,8 +159,10 @@ def _tasas_de_comision(sales_persons: list[str]) -> dict[str, float]:
 def facturado(sales_persons: dict[str, str], usuario: str, company: str, desde, hasta, modelo_por_defecto: str) -> dict:
 	"""Total facturado del periodo para la meta y las facturas que lo forman (sin las marcadas
 	«No suma a la meta»)."""
-	filas = [f for f in facturas_atribuidas(sales_persons, usuario, company, desde, hasta, modelo_por_defecto) if f.cuenta_meta]
-	return {"monto": sum(f.monto for f in filas), "facturas": sorted({f.name for f in filas}), "filas": filas}
+	todas = facturas_atribuidas(sales_persons, usuario, company, desde, hasta, modelo_por_defecto)
+	filas = [f for f in todas if f.cuenta_meta]
+	# «todas»: también las que no suman a la meta (sí generan comisión).
+	return {"monto": sum(f.monto for f in filas), "facturas": sorted({f.name for f in filas}), "filas": filas, "todas": todas}
 
 
 def por_mes(filas: list) -> dict[tuple[str, str], float]:

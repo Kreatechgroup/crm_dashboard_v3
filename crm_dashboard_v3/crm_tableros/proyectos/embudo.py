@@ -9,6 +9,7 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from crm_dashboard_v3.crm_tableros.common import acciones, consultas, etapas, metas, venta_pos, ventas
+from crm_dashboard_v3.crm_tableros.common import avance as avance_meta
 from crm_dashboard_v3.crm_tableros.common.etapas import CAMPO_FECHA_RETOMAR
 from crm_dashboard_v3.crm_tableros.common.formato import fecha_corta, ritmo, semaforo_dias
 from crm_dashboard_v3.crm_tableros.proyectos.config import PROYECTOS
@@ -42,6 +43,11 @@ def construir(t, ctx, asesores: list, con_resumen: bool = False) -> dict:
 	grupo = _agrupar(ops, cer, vencidas)
 	ventas_por_asesor = {a.usuario: meta_y_facturado(a, t, ctx) for a in asesores}
 	avance = {usuario: avance_de_metas(v) for usuario, v in ventas_por_asesor.items()}
+	# Barra de avance, comisión y bono: solo en la vista de un asesor.
+	avance_asesor = None
+	if len(asesores) == 1:
+		a, v = asesores[0], ventas_por_asesor[asesores[0].usuario]
+		avance_asesor = avance_meta.calcular(v["todas"], v["metas"], a.sales_persons, t.tope_bono)
 
 	resultado = {
 		"kpis": _indicadores(grupo, ventas_por_asesor.values(), ctx),
@@ -74,6 +80,7 @@ def construir(t, ctx, asesores: list, con_resumen: bool = False) -> dict:
 		"dias_verde_max": cfg.dias_verde_max,
 		"dias_amarillo_max": cfg.dias_amarillo_max,
 		"mostrar_asesor": mostrar_asesor,
+		"avance": avance_asesor,
 		"resumen": None,
 	}
 	if con_resumen:
@@ -90,6 +97,7 @@ def _revision_pos(usuarios, t, ctx) -> dict[str, str]:
 
 def meta_y_facturado(asesor, t, ctx) -> dict:
 	"""Meta y facturado del mes del asesor: Σ de todos sus Sales Person, y separado por modelo."""
+	vigentes = metas.metas_vigentes(list(asesor.sales_persons), t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
 	meta = metas.meta_por_modelo(asesor.sales_persons, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
 	fact = ventas.facturado(
 		asesor.sales_persons_de_ventas, asesor.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
@@ -100,7 +108,9 @@ def meta_y_facturado(asesor, t, ctx) -> dict:
 		"facturado": fact["monto"],
 		"facturas": fact["facturas"],
 		"filas": fact["filas"],
+		"todas": fact["todas"],
 		"meta_por_modelo": meta,
+		"metas": vigentes,
 	}
 
 
