@@ -61,7 +61,7 @@ const BaseProyectos = (crm_tableros.VistasDelMes || ((B) => B))(crm_tableros.Tab
 
 class TableroProyectos extends BaseProyectos {
 	constructor(page) {
-		super(page, { metodo: API_PROYECTOS + "get_tablero", titulo: __("CRM Proyectos") });
+		super(page, { metodo: API_PROYECTOS + "get_tablero", titulo: __("CRM Proyectos"), en_vivo: ["kpis", "avance"] });
 		Object.assign(this.estado, {
 			vista: "embudo",
 			filtro_modelo: "",
@@ -231,6 +231,7 @@ class TableroProyectos extends BaseProyectos {
 	html_vista_embudo() {
 		return `
 			<section aria-label="${__("Indicadores")}" class="crm-kpis">${this.html_kpis()}</section>
+			<div class="crm-avance-wrap">${this.html_avance()}</div>
 			<div class="crm-principal">
 				<div class="crm-avisos">${this.html_avisos()}</div>
 				<section aria-label="${this.e(this.titulo_mi_dia())}" class="crm-card crm-mi-dia" aria-live="polite"></section>
@@ -249,6 +250,11 @@ class TableroProyectos extends BaseProyectos {
 	// ------------------------------------------------------------------
 	// Indicadores
 	// ------------------------------------------------------------------
+
+	repintar_en_vivo() {
+		this.$body.find(".crm-kpis").html(this.html_kpis());
+		super.repintar_en_vivo();
+	}
 
 	html_kpis() {
 		const d = this.datos;

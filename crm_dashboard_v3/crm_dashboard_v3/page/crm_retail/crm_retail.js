@@ -181,6 +181,7 @@ class TableroRetail extends BaseRetail {
 		const d = this.datos;
 		return `
 			<section aria-label="${__("Indicadores")}" class="crm-kpis">${this.html_kpis()}</section>
+			<div class="crm-avance-wrap">${this.html_avance()}</div>
 			${d.vista_tienda ? `<section class="crm-card crm-ret-resumen">${this.html_resumen()}</section>` : ""}
 			<div class="crm-ret-dia">
 				<section class="crm-card crm-ret-lista" aria-label="${__("Lista de hoy")}">${this.html_lista_hoy()}</section>
@@ -1031,11 +1032,17 @@ class TableroRetail extends BaseRetail {
 
 	// Indicadores, lista, «Cerrar el ciclo» y visitas recalculados sin congelar la pantalla
 	// ni tocar el panel abierto.
+	// Factura enviada o cancelada (aviso en tiempo real): mismo recálculo en segundo plano.
+	actualizar_en_vivo() {
+		return this.recalcular_en_segundo_plano();
+	}
+
 	recalcular_en_segundo_plano() {
 		return crm_tableros.llamar(this.opciones.metodo, this.args(), { freeze: false }).then((d) => {
 			if (d.mensaje || d.pedir_establecimiento) return;
 			this.datos = d;
 			this.$body.find(".crm-kpis").html(this.html_kpis());
+			this.repintar_en_vivo();
 			this.$body.find(".crm-ret-resumen").html(d.vista_tienda ? this.html_resumen() : "");
 			this.$body.find(".crm-ret-lista").html(this.html_lista_hoy());
 			this.$body.find(".crm-ret-ciclo").html(this.html_ciclo());

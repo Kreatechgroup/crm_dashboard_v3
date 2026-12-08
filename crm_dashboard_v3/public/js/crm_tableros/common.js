@@ -151,6 +151,34 @@ crm_tableros.TableroBase = class TableroBase {
 		this.page.set_secondary_action(__("Actualizar"), () => this.cargar(), "refresh");
 		this.$body = $('<div class="crm"></div>').appendTo(this.page.main);
 		this.enlazar_eventos_base();
+		// Una factura enviada o cancelada (common/eventos.avisar_tableros_venta): se recalculan
+		// los indicadores y la barra de avance, sin congelar la pantalla. Varias seguidas, una vez.
+		this.al_facturar = frappe.utils.debounce(() => this.actualizar_en_vivo(), 3000);
+		frappe.realtime.on("crm_tableros_venta", () => {
+			if (this.datos && this.$body.is(":visible")) this.al_facturar();
+		});
+	}
+
+	// Pide de nuevo el tablero y copia solo los campos en vivo (opciones.en_vivo); la página
+	// repinta esas partes con repintar_en_vivo() sin tocar lo demás (paneles, selección).
+	actualizar_en_vivo() {
+		const campos = this.opciones.en_vivo || [];
+		if (!campos.length) return;
+		return crm_tableros.llamar(this.opciones.metodo, this.args(), { freeze: false }).then((d) => {
+			if (!d || d.mensaje || d.pedir_establecimiento || d.mes !== this.datos.mes) return;
+			campos.forEach((c) => (this.datos[c] = d[c]));
+			this.repintar_en_vivo();
+		});
+	}
+
+	repintar_en_vivo() {
+		this.$body.find(".crm-avance-wrap").html(this.html_avance());
+	}
+
+	// Barra de avance de la meta, comisión y bono del asesor (common/avance.py).
+	html_avance() {
+		const av = this.datos && this.datos.avance;
+		return av ? crm_tableros.html_avance(av, this.nombre_alcance(), (m) => this.dinero(m)) : "";
 	}
 
 	// ------------------------------------------------------------------
@@ -991,3 +1019,102 @@ crm_tableros.VistasDelMes = (Base) =>
 			if (acciones[nombre]) acciones[nombre]();
 		}
 	};
+
+
+// ----------------------------------------------------------------------
+// Barra de avance de la meta, comisión y bono por sobrecumplimiento (common/avance.py).
+// Azul: facturado hasta la meta; naranja: lo que pasa de la meta. Marcas en la meta y en el
+// doble de la meta. Cada color va con su texto.
+// ----------------------------------------------------------------------
+crm_tableros.html_avance = (av, nombre, dinero) => {
+	const e = crm_tableros.esc;
+	const pct = (n) => (n == null ? "—" : `${Math.round(n)}%`);
+	const tasas = (lista) => (lista.length ? lista.map((t) => `${t}%`).join(" / ") : "—");
+
+	let facturacion = "";
+	if (av.meta > 0) {
+		const escala = Math.max(av.doble_meta, av.facturado) || 1;
+		const ancho = (n) => Math.max(0, Math.min(100, (n / escala) * 100));
+		const hasta_meta = Math.min(av.facturado, av.meta);
+		const estado = av.excedente > 0
+			? __("Te pasaste {0} de tu meta", [dinero(av.excedente)])
+			: av.falta > 0
+				? __("Te faltan {0} para tu meta", [dinero(av.falta)])
+				: __("Llegaste exacto a tu meta");
+		facturacion = `
+			<div class="crm-av-bloque">
+				<div class="crm-av-fila">
+					<span class="crm-av-subtitulo">${__("Facturado del mes (sin IVA)")}</span>
+					<span><strong>${e(dinero(av.facturado))}</strong> = ${e(pct(av.porcentaje))} ${__("de la meta")}</span>
+				</div>
+				<div class="crm-av-barra" role="img" aria-label="${e(__("{0} facturado, {1} de la meta de {2}", [dinero(av.facturado), pct(av.porcentaje), dinero(av.meta)]))}">
+					<span class="crm-av-azul" style="width:${ancho(hasta_meta)}%"></span>
+					<span class="crm-av-naranja" style="left:${ancho(av.meta)}%;width:${ancho(av.excedente)}%"></span>
+					<span class="crm-av-marca" style="left:${ancho(av.meta)}%"></span>
+					<span class="crm-av-marca crm-av-marca-doble" style="left:${ancho(av.doble_meta)}%"></span>
+				</div>
+				<div class="crm-av-escala">
+					<span style="left:${ancho(av.meta)}%">${__("Meta")} ${e(dinero(av.meta))}</span>
+					<span style="left:${ancho(av.doble_meta)}%">${__("Doble")} ${e(dinero(av.doble_meta))}</span>
+				</div>
+				<div class="crm-av-leyenda">
+					<span><i class="crm-av-punto crm-av-azul"></i>${__("Hasta la meta")}</span>
+					<span><i class="crm-av-punto crm-av-naranja"></i>${__("Sobre la meta")}</span>
+					<strong>${e(estado)}</strong>
+				</div>
+			</div>`;
+	}
+
+	const total = av.total || 0;
+	const parte = (n) => (total > 0 ? (n / total) * 100 : 0);
+	const todas_las_tasas = [...new Set(av.por_sales_person.flatMap((s) => s.tasas))].sort();
+	const recibes = `
+		<div class="crm-av-bloque">
+			<div class="crm-av-fila">
+				<span class="crm-av-subtitulo">${__("Lo que recibís este mes")}</span>
+				<span><strong>${e(dinero(total))}</strong></span>
+			</div>
+			<div class="crm-av-barra" role="img" aria-label="${e(__("Comisión {0} más bono {1}", [dinero(av.comision), dinero(av.bono)]))}">
+				<span class="crm-av-azul" style="width:${parte(av.comision)}%"></span>
+				<span class="crm-av-naranja" style="left:${parte(av.comision)}%;width:${parte(av.bono)}%"></span>
+			</div>
+			<dl class="crm-av-montos">
+				<div><dt><i class="crm-av-punto crm-av-azul"></i>${__("Comisión")} <small>(${e(tasas(todas_las_tasas))} ${__("sobre lo cobrado")})</small></dt><dd>${e(dinero(av.comision))}</dd></div>
+				<div><dt><i class="crm-av-punto crm-av-naranja"></i>${__("Bono por sobrecumplimiento")} <small>(${e(pct(av.pct_bono))} ${__("de tu comisión; tope {0}", [pct(av.tope_bono)])})</small></dt><dd>${e(dinero(av.bono))}</dd></div>
+				<div class="crm-av-total"><dt>${__("Total")}</dt><dd>${e(dinero(total))}</dd></div>
+			</dl>
+			${av.comision_por_cobrar > 0 ? `<div class="crm-kpi-pie">${e(__("Además, {0} de comisión cuando se cobre lo que ya facturaste.", [dinero(av.comision_por_cobrar)]))}</div>` : ""}
+		</div>`;
+
+	const detalle = av.por_sales_person.length > 1
+		? `<details class="crm-av-detalle">
+			<summary>${__("Ver por Sales Person")}</summary>
+			<table class="crm-tabla">
+				<thead><tr><th>${__("Sales Person")}</th><th class="crm-der">${__("Meta")}</th><th class="crm-der">${__("Facturado")}</th><th class="crm-der">%</th><th class="crm-der">${__("% comisión")}</th><th class="crm-der">${__("Comisión")}</th><th class="crm-der">${__("Bono")}</th></tr></thead>
+				<tbody>${av.por_sales_person
+					.map(
+						(s) => `<tr>
+					<td>${e(s.sales_person)}${s.modelo ? ` <small>· ${e(s.modelo)}</small>` : ""}</td>
+					<td class="crm-der crm-num">${e(dinero(s.meta))}</td>
+					<td class="crm-der crm-num">${e(dinero(s.facturado))}</td>
+					<td class="crm-der crm-num">${e(pct(s.porcentaje))}</td>
+					<td class="crm-der crm-num">${e(tasas(s.tasas))}</td>
+					<td class="crm-der crm-num">${e(dinero(s.comision))}</td>
+					<td class="crm-der crm-num">${e(dinero(s.bono))}</td></tr>`
+					)
+					.join("")}</tbody>
+			</table>
+			<p class="crm-kpi-pie">${__("El bono oficial se calcula con la meta combinada; el bono por Sales Person es solo referencia.")}</p>
+		</details>`
+		: "";
+
+	return `
+		<section class="crm-card crm-avance" aria-label="${e(__("Avance de la meta de {0}", [nombre]))}">
+			<div class="crm-av-cabeza">
+				<div class="crm-kpi-titulo">${e(__("Avance de la meta · {0}", [nombre]))}</div>
+				<p class="crm-av-mensaje" aria-live="polite">${e(av.mensaje)}</p>
+			</div>
+			<div class="crm-av-cuerpo">${facturacion}${recibes}</div>
+			${detalle}
+		</section>`;
+};
