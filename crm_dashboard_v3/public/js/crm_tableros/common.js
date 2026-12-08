@@ -1066,7 +1066,9 @@ crm_tableros.html_avance = (av, nombre, dinero) => {
 	}
 
 	const total = av.total || 0;
-	const parte = (n) => (total > 0 ? (n / total) * 100 : 0);
+	// Escala: lo máximo que puede recibir con su comisión actual (comisión + bono al tope).
+	const maximo = Math.max(total, (av.comision || 0) * (1 + (av.tope_bono || 0) / 100));
+	const parte = (n) => (maximo > 0 ? Math.max(0, Math.min(100, (n / maximo) * 100)) : 0);
 	const todas_las_tasas = [...new Set(av.por_sales_person.flatMap((s) => s.tasas))].sort();
 	const recibes = `
 		<div class="crm-av-bloque">
@@ -1078,6 +1080,7 @@ crm_tableros.html_avance = (av, nombre, dinero) => {
 				<span class="crm-av-azul" style="width:${parte(av.comision)}%"></span>
 				<span class="crm-av-naranja" style="left:${parte(av.comision)}%;width:${parte(av.bono)}%"></span>
 			</div>
+			<div class="crm-av-escala"><span style="left:100%">${__("Con bono máximo")} ${e(dinero(maximo))}</span></div>
 			<dl class="crm-av-montos">
 				<div><dt><i class="crm-av-punto crm-av-azul"></i>${__("Comisión")} <small>(${e(tasas(todas_las_tasas))} ${__("sobre lo cobrado")})</small></dt><dd>${e(dinero(av.comision))}</dd></div>
 				<div><dt><i class="crm-av-punto crm-av-naranja"></i>${__("Bono por sobrecumplimiento")} <small>(${e(pct(av.pct_bono))} ${__("de tu comisión; tope {0}", [pct(av.tope_bono)])})</small></dt><dd>${e(dinero(av.bono))}</dd></div>
