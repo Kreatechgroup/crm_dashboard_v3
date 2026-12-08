@@ -151,34 +151,19 @@ crm_tableros.TableroBase = class TableroBase {
 		this.page.set_secondary_action(__("Actualizar"), () => this.cargar(), "refresh");
 		this.$body = $('<div class="crm"></div>').appendTo(this.page.main);
 		this.enlazar_eventos_base();
-		// Una factura enviada o cancelada (common/eventos.avisar_tableros_venta): se recalculan
-		// los indicadores y la barra de avance, sin congelar la pantalla. Varias seguidas, una vez.
+		// Una factura enviada o cancelada (common/eventos.avisar_tableros_venta): si el Consolidado
+		// está a la vista, se recalcula (barra de avance incluida) sin congelar la pantalla.
+		// Varias seguidas, una vez.
 		this.al_facturar = frappe.utils.debounce(() => this.actualizar_en_vivo(), 3000);
 		frappe.realtime.on("crm_tableros_venta", () => {
 			if (this.datos && this.$body.is(":visible")) this.al_facturar();
 		});
 	}
 
-	// Pide de nuevo el tablero y copia solo los campos en vivo (opciones.en_vivo); la página
-	// repinta esas partes con repintar_en_vivo() sin tocar lo demás (paneles, selección).
 	actualizar_en_vivo() {
-		const campos = this.opciones.en_vivo || [];
-		if (!campos.length) return;
-		return crm_tableros.llamar(this.opciones.metodo, this.args(), { freeze: false }).then((d) => {
-			if (!d || d.mensaje || d.pedir_establecimiento || d.mes !== this.datos.mes) return;
-			campos.forEach((c) => (this.datos[c] = d[c]));
-			this.repintar_en_vivo();
-		});
-	}
-
-	repintar_en_vivo() {
-		this.$body.find(".crm-avance-wrap").html(this.html_avance());
-	}
-
-	// Barra de avance de la meta, comisión y bono del asesor (common/avance.py).
-	html_avance() {
-		const av = this.datos && this.datos.avance;
-		return av ? crm_tableros.html_avance(av, this.nombre_alcance(), (m) => this.dinero(m)) : "";
+		if (this.estado.vista === "consolidado" && this.consolidado && this.cargar_consolidado) {
+			return this.cargar_consolidado(false);
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -707,6 +692,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			return `
 				<div class="crm-cons-tarjeta ${t.es_tienda ? "crm-cons-tarjeta-tienda" : ""}">
 					<div class="crm-cons-tarjeta-cab"><strong>${this.e(t.nombre)}</strong>${this.tag(estado, texto_estado)}${abrir}</div>
+					${t.avance ? crm_tableros.html_avance(t.avance, t.nombre, (m) => this.dinero(m)) : ""}
 					${tabla}
 					${this.html_comision(t, i, cabeza)}
 					${this.html_barras_cons(t)}

@@ -1003,3 +1003,4 @@ button.crm-kpi-valor:hover,
 .crm-av-total { font-weight: 700; border-bottom: 0 !important; }
 .crm-av-detalle { margin-top: 12px; }
 .crm-av-detalle summary { cursor: pointer; color: var(--crm-acento); font-weight: 600; }
+.crm-cons-tarjeta .crm-avance { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }

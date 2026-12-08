@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, get_datetime, getdate
 
-from crm_dashboard_v3.crm_tableros.common import avance, consultas, metas, ventas
+from crm_dashboard_v3.crm_tableros.common import consultas, metas, ventas
 from crm_dashboard_v3.crm_tableros.common.formato import fecha_corta, ritmo, semaforo_dias
 from crm_dashboard_v3.crm_tableros.retail.config import (
 	CIERRE_INDUSTRIA,
@@ -379,19 +379,17 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 	nombre_de = _nombres_por_usuario(asesores)
 
 	por_asesor = {}
-	avance_asesor = None
 	for a in asesores:
-		todas = ventas.facturas_atribuidas(
-			a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
-		)
 		# Para la meta no cuentan las facturas marcadas «No suma a la meta».
-		facturas = [f for f in todas if f.cuenta_meta]
-		vigentes = metas.metas_vigentes(list(a.sales_persons_de_meta), t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
-		meta = sum(flt(m.valor_deseado) for m in vigentes)
+		facturas = [
+			f
+			for f in ventas.facturas_atribuidas(
+				a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
+			)
+			if f.cuenta_meta
+		]
+		meta = sum(metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company).values())
 		por_asesor[a.usuario] = {"facturado": sum(f.monto for f in facturas), "facturas": sorted({f.name for f in facturas}), "meta": meta}
-		if not vista_tienda and len(asesores) == 1:
-			# Barra de avance, comisión y bono (solo en la vista de un asesor).
-			avance_asesor = avance.calcular(todas, vigentes, a.sales_persons, t.tope_bono)
 
 	visitas = visitas_del_mes(usuarios, ctx)
 
@@ -478,7 +476,6 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 				"compraron": [v.name for v in visitas if v.cliente_compro == SI],
 			},
 		},
-		"avance": avance_asesor,
 		"lista": lista,
 		"semaforo_dias": {"verde": cfg.dias_verde_max, "amarillo": cfg.dias_amarillo_max, "rojo": DIAS_ROJO_MAX},
 		"ciclo": {

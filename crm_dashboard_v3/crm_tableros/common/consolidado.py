@@ -12,7 +12,7 @@ from collections import defaultdict
 from frappe import _
 from frappe.utils import add_months, flt, get_first_day, getdate
 
-from crm_dashboard_v3.crm_tableros.common import consultas, metas, ventas
+from crm_dashboard_v3.crm_tableros.common import avance, consultas, metas, ventas
 from crm_dashboard_v3.crm_tableros.common.formato import etiqueta_mes_corta, ritmo
 
 TOTAL = "Total"
@@ -67,9 +67,13 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 	# En la tarjeta de la tienda cada documento dice de qué asesor es su parte.
 	for fila in (*filas_hist, *ordenes):
 		fila.asesor_nombre = a.nombre
+	facturas_mes = [f for f in filas_hist if ctx.desde <= f.fecha <= ctx.hasta]
+	vigentes = metas.metas_vigentes(list(a.sales_persons_de_meta), t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
 	return {
 		"meta": metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company),
-		"facturas": [f for f in filas_hist if ctx.desde <= f.fecha <= ctx.hasta],
+		# Barra de avance de la meta, comisión y bono del asesor (common/avance.py).
+		"avance": avance.calcular(facturas_mes, vigentes, a.sales_persons, t.tope_bono),
+		"facturas": facturas_mes,
 		"facturado_por_mes": ventas.por_mes([f for f in filas_hist if f.cuenta_meta]),
 		"ordenes": ordenes,
 		"cotizaciones_mes": consultas.cotizaciones_del_periodo(usuarios, t, ctx.company, ctx.desde, ctx.hasta),
@@ -154,6 +158,8 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	# y los documentos vinculados, en la del asesor elegido y en la de la tienda.
 	tarjeta["comision"] = _comision(junta["facturas"], modelos, con_filas=detalle)
 	tarjeta["detalle"] = detalle
+	# La barra de avance es de cada asesor (en la tarjeta de la tienda no aplica).
+	tarjeta["avance"] = datos[0]["avance"] if len(datos) == 1 and empleado else None
 	if detalle:
 		tarjeta["documentos"] = _documentos(junta)
 	return tarjeta
