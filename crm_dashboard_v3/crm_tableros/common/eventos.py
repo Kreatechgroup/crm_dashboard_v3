@@ -295,3 +295,12 @@ def sincronizar_ganadas_desde_orden(doc, method=None):
 	)
 	for oportunidad in set(oportunidades):
 		marcar_ganada(oportunidad)
+
+
+EVENTO_VENTA = "crm_tableros_venta"
+
+
+def avisar_tableros_venta(doc, method=None):
+	"""Hook on_submit / on_cancel de Sales Invoice: los tableros abiertos recalculan la barra de
+	avance. Sin datos de la factura: cada página vuelve a pedir lo suyo con sus permisos."""
+	frappe.publish_realtime(EVENTO_VENTA, {"company": doc.company}, after_commit=True)
