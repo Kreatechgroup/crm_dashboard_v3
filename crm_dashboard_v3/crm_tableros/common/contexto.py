@@ -74,7 +74,11 @@ class Contexto:
 	sales_persons: dict[str, str] = field(default_factory=dict)
 	otros_sales_persons: dict[str, str] = field(default_factory=dict)
 	es_jefe: bool = False
+	es_jefe_global: bool = False
 	establecimientos: list[str] = field(default_factory=list)
+	# Tiendas propias del jefe (las de su Sales Person de jefe o las de su rol). En otra tienda
+	# no ve a los jefes de esa tienda.
+	tiendas_propias: list[str] = field(default_factory=list)
 	mensaje: str | None = None
 	# Jefe global de un tablero con varias tiendas que todavía no elige cuál ver.
 	pedir_establecimiento: bool = False
@@ -198,12 +202,15 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 
 	if ctx.es_jefe:
 		global_ = es_jefe_global(t, usuario)
+		ctx.es_jefe_global = global_
 		ctx.establecimientos = establecimientos_con_asesores(t)
 		propios = [s.establecimiento for s in _del_tablero(t, sps)]
+		por_rol = t.tiendas_por_rol(frappe.get_roles(usuario))
+		ctx.tiendas_propias = list(dict.fromkeys([*tiendas_del_jefe(t, sps), *por_rol]))
 		# Jefe de tienda que ve todas las tiendas y elige (como el jefe global).
-		ve_todas = global_ or (t.jefes_de_tienda_ven_todas and es_jefe_de_tienda(t, sps))
+		ve_todas = global_ or es_jefe_de_tienda(t, sps, t.tiendas_cuyo_jefe_ve_todas)
 		if not ve_todas:
-			ctx.establecimientos = [e for e in ctx.establecimientos if e in tiendas_del_jefe(t, sps)]
+			ctx.establecimientos = [e for e in ctx.establecimientos if e in ctx.tiendas_propias]
 			if not ctx.establecimientos:
 				ctx.mensaje = _(
 					"Tienes rol de jefe en {0}, pero ninguno de tus Sales Person activos es de {1}. "
@@ -298,16 +305,20 @@ def exigir_acceso(t: ConfigTablero, usuario: str | None = None):
 
 
 def es_jefe(t: ConfigTablero, usuario: str) -> bool:
-	return bool(set(frappe.get_roles(usuario)) & set(t.roles_jefe))
+	return bool(set(frappe.get_roles(usuario)) & set(t.todos_los_roles_jefe))
 
 
 def es_jefe_global(t: ConfigTablero, usuario: str) -> bool:
 	return bool(set(frappe.get_roles(usuario)) & set(t.jefes_globales))
 
 
-def es_jefe_de_tienda(t: ConfigTablero, sps: list) -> bool:
-	"""Tiene un Sales Person de jefe de tienda (p. ej. «Jefe de Showroom …») en el tablero."""
-	return any(t.es_sales_person_de_jefe(s.name) for s in _del_tablero(t, sps))
+def es_jefe_de_tienda(t: ConfigTablero, sps: list, tiendas=None) -> bool:
+	"""Tiene un Sales Person de jefe de tienda (p. ej. «Jefe de Showroom …») en el tablero
+	(o en alguna de ``tiendas``, si se dan)."""
+	return any(
+		t.es_sales_person_de_jefe(s.name) and (tiendas is None or s.establecimiento in tiendas)
+		for s in _del_tablero(t, sps)
+	)
 
 
 def tiendas_del_jefe(t: ConfigTablero, sps: list) -> list[str]:

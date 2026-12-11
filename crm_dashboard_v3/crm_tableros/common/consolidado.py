@@ -18,9 +18,12 @@ from crm_dashboard_v3.crm_tableros.common.formato import etiqueta_mes_corta, rit
 TOTAL = "Total"
 
 
-def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
+def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) -> dict:
 	"""``vista_tienda``: jefe sin asesor elegido → tarjeta completa de la tienda (como la de
-	un asesor, con los datos de todos) y debajo las tarjetas resumen de cada asesor."""
+	un asesor, con los datos de todos) y debajo las tarjetas resumen de cada asesor.
+
+	``ocultos``: jefes de la tienda que el jefe que mira no ve (``Alcance.ocultos``): sus
+	montos suman a la tienda, pero sus documentos y su comisión no se muestran."""
 	modelos = list(t.sales_models)
 	inicio_hist = get_first_day(add_months(ctx.desde, -(t.meses_historico - 1)))
 	meses = [add_months(inicio_hist, i) for i in range(t.meses_historico)]
@@ -28,7 +31,10 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 
 	tarjetas = []
 	if vista_tienda:
-		tienda = _tarjeta(_("Toda la tienda"), None, list(datos.values()), modelos, meses, ctx, detalle=True)
+		de_ocultos = [_datos_asesor(a, t, ctx, inicio_hist) for a in ocultos]
+		tienda = _tarjeta(_("Toda la tienda"), None, [*datos.values(), *de_ocultos], modelos, meses, ctx, detalle=True)
+		if de_ocultos:
+			_sin_detalle_de_ocultos(tienda, _tarjeta("", None, list(datos.values()), modelos, meses, ctx, detalle=True))
 		meta_tienda = metas.meta_de_tienda(t, ctx.establecimiento, ctx.desde, ctx.hasta, ctx.company)
 		if meta_tienda is not None:
 			# La tienda tiene su propia meta (la del jefe de showroom), no la suma de los asesores.
@@ -39,6 +45,19 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 			_tarjeta(a.nombre, a.empleado, [datos[a.usuario]], modelos, meses, ctx, detalle=not vista_tienda)
 		)
 	return {"modelos": modelos, "total": TOTAL, "tarjetas": tarjetas, "vista_tienda": vista_tienda}
+
+
+def _sin_detalle_de_ocultos(tienda: dict, visibles: dict) -> None:
+	"""Deja en la tarjeta de la tienda los montos de todos, pero los documentos (los que abre
+	cada número), la comisión y los documentos vinculados solo de los asesores visibles."""
+	for modelo, col in tienda["columnas"].items():
+		vis = visibles["columnas"][modelo]
+		col["facturas"] = vis["facturas"]
+		for clave, valor in col.items():
+			if isinstance(valor, dict) and "nombres" in valor:
+				valor["nombres"] = vis[clave]["nombres"]
+	tienda["comision"] = visibles["comision"]
+	tienda["documentos"] = visibles.get("documentos")
 
 
 def _poner_meta(tarjeta: dict, modelos: list, meta: dict[str, float], ctx) -> None:

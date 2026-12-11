@@ -27,6 +27,9 @@ class Alcance:
 	base: dict
 	# Asesores cuyos datos se muestran.
 	seleccion: list[Asesor] = field(default_factory=list)
+	# Jefes de una tienda que no es la del jefe que mira: no se eligen ni se ve su detalle,
+	# pero sus ventas siguen en los totales de «Toda la tienda».
+	ocultos: list[Asesor] = field(default_factory=list)
 
 	@property
 	def mensaje(self) -> str | None:
@@ -83,8 +86,12 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 		base["titulo"] = _("Hola, {0}").format(ctx.nombre)
 		return Alcance(t, ctx, base)
 
+	ocultos = []
 	if ctx.es_jefe:
 		asesores = contexto.asesores_de_tienda(t, ctx.establecimiento)
+		if not ctx.es_jefe_global and ctx.establecimiento not in ctx.tiendas_propias:
+			ocultos = [a for a in asesores if a.ventas_propias]
+			asesores = [a for a in asesores if not a.ventas_propias]
 		base["asesores"] = [
 			{"empleado": a.empleado, "nombre": a.nombre, "ventas_propias": a.ventas_propias} for a in asesores
 		]
@@ -100,6 +107,8 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 		if not asesores:
 			base["mensaje"] = _("No hay asesores activos en {0}.").format(ctx.establecimiento)
 			return Alcance(t, ctx, base)
+		if base["asesor"]:
+			ocultos = []
 	else:
 		# Un asesor nunca ve a otro: el parámetro ``asesor`` se ignora.
 		seleccion = [ctx.como_asesor()]
@@ -108,4 +117,4 @@ def obtener(t: ConfigTablero, mes: str | None = None, asesor: str | None = None,
 	base["subtitulo"] = " · ".join(
 		filter(None, [t.nombre_de_establecimiento(ctx.establecimiento), ctx.company, etiqueta_mes(ctx.desde)])
 	)
-	return Alcance(t, ctx, base, seleccion)
+	return Alcance(t, ctx, base, seleccion, ocultos)
