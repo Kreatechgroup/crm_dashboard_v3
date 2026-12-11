@@ -692,6 +692,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			return `
 				<div class="crm-cons-tarjeta ${t.es_tienda ? "crm-cons-tarjeta-tienda" : ""}">
 					<div class="crm-cons-tarjeta-cab"><strong>${this.e(t.nombre)}</strong>${this.tag(estado, texto_estado)}${abrir}</div>
+					${t.meta_anual ? crm_tableros.html_meta_anual(t.meta_anual, (m) => this.dinero(m)) : ""}
 					${t.avance ? crm_tableros.html_avance(t.avance, t.nombre, (m) => this.dinero(m)) : ""}
 					${t.puntualidad ? crm_tableros.html_puntualidad(t.puntualidad, t.nombre) : ""}
 					${tabla}
@@ -1059,6 +1060,36 @@ crm_tableros.html_puntualidad = (p, nombre) => {
 		<section class="crm-card crm-puntualidad" aria-label="${e(__("Puntualidad de {0}", [nombre]))}">
 			<div class="crm-av-cabeza">${titulo}<span class="crm-kpi-pie">${e(__("Del {0} al {1}", [fecha(p.desde), fecha(p.hasta)]))} ${abrir}</span></div>
 			${cuerpo}
+		</section>`;
+};
+
+// Meta anual de la tienda en la tarjeta del jefe de tienda, que no tiene meta propia
+// (common/consolidado.py: _meta_anual). Ventas de toda la tienda en el año contra la suma
+// de sus metas mensuales.
+crm_tableros.html_meta_anual = (m, dinero) => {
+	const e = crm_tableros.esc;
+	const fecha = (f) => frappe.datetime.str_to_user(f);
+	const ancho = m.meta > 0 ? Math.max(0, Math.min(100, (m.vendido / m.meta) * 100)) : 0;
+	const pct = m.porcentaje == null ? "—" : `${m.porcentaje}%`;
+	const estado = !m.meta
+		? __("Sin metas de la tienda cargadas para {0}.", [m.anio])
+		: m.falta > 0
+			? __("Faltan {0} para la meta anual", [dinero(m.falta)])
+			: __("¡Meta anual cumplida!");
+	return `
+		<section class="crm-card crm-meta-anual" aria-label="${e(__("Meta anual de la tienda {0}", [m.anio]))}">
+			<div class="crm-av-cabeza">
+				<div class="crm-kpi-titulo">${e(__("Meta anual de la tienda · {0}", [m.anio]))}</div>
+				<span class="crm-kpi-pie">${e(__("Ventas sin IVA del {0} al {1}", [fecha(m.desde), fecha(m.hasta)]))}</span>
+			</div>
+			<div class="crm-av-fila">
+				<span class="crm-av-subtitulo">${__("Vendido en el año")}</span>
+				<span><strong>${e(dinero(m.vendido))}</strong> = ${e(pct)} ${__("de {0}", [dinero(m.meta)])}</span>
+			</div>
+			<div class="crm-av-barra" role="img" aria-label="${e(__("{0} vendido, {1} de la meta anual de {2}", [dinero(m.vendido), pct, dinero(m.meta)]))}">
+				<span class="crm-av-azul" style="width:${ancho}%"></span>
+			</div>
+			<div class="crm-av-leyenda"><strong>${e(estado)}</strong></div>
 		</section>`;
 };
 

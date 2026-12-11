@@ -58,6 +58,12 @@ class ConfigTablero:
 	nombres_establecimiento: tuple[tuple[str, str, str], ...] = ()
 	# El jefe global elige el establecimiento antes de ver datos (no se toma uno por defecto).
 	pedir_establecimiento: bool = False
+	# Los jefes de tienda con Sales Person de jefe (``texto_sales_person_meta_tienda``) ven
+	# todas las tiendas y eligen, como el jefe global (CRM Retail: Andrea y Douglas).
+	jefes_de_tienda_ven_todas: bool = False
+	# Meta anual de la tienda en la tarjeta del jefe de tienda: establecimiento -> valores de
+	# Sales Invoice.establecimiento_lista cuyas ventas se comparan con ella. Vacío = no se muestra.
+	facturas_de_tienda: tuple[tuple[str, tuple[str, ...]], ...] = ()
 	# Solo cuentan como asesores los empleados cuyo puesto (Employee.designation) empieza
 	# con alguno de estos textos. Vacío = cualquier puesto. Los jefes globales no se filtran.
 	puestos_asesor: tuple[str, ...] = ()
@@ -84,6 +90,12 @@ class ConfigTablero:
 
 	def pais_de_establecimiento(self, establecimiento: str | None) -> str:
 		return next((p for e, _n, p in self.nombres_establecimiento if e == establecimiento), "")
+
+	def establecimientos_de_facturas(self, establecimiento: str | None) -> tuple[str, ...]:
+		return next((lista for e, lista in self.facturas_de_tienda if e == establecimiento), ())
+
+	def es_sales_person_de_jefe(self, nombre: str | None) -> bool:
+		return bool(self.texto_sales_person_meta_tienda) and self.texto_sales_person_meta_tienda in (nombre or "")
 
 	def es_puesto_de_asesor(self, puesto: str | None) -> bool:
 		if not self.puestos_asesor:

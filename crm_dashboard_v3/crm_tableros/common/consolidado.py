@@ -73,6 +73,8 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 		"meta": metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company),
 		# Barra de avance de la meta, comisión y bono del asesor (common/avance.py).
 		"avance": avance.calcular(facturas_mes, vigentes, a.sales_persons, t.tope_bono),
+		# Jefe de tienda (sin meta propia): meta anual de la tienda contra sus ventas del año.
+		"meta_anual": _meta_anual(a, t, ctx),
 		# Puntualidad del mes, del reporte de RR. HH. (common/puntualidad.py).
 		"puntualidad": puntualidad.del_empleado(t.reporte_puntualidad, a.empleado, ctx.desde, ctx.hasta, ctx.hoy),
 		"facturas": facturas_mes,
@@ -82,6 +84,26 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 		"cotizaciones_vigentes": consultas.cotizaciones_vigentes(usuarios, t, ctx.company, ctx.hoy),
 		"abiertas": consultas.oportunidades_abiertas(usuarios, t, ctx.company),
 		"creadas": consultas.oportunidades_creadas(usuarios, t, ctx.company, ctx.desde, ctx.hasta),
+	}
+
+
+def _meta_anual(a, t, ctx) -> dict | None:
+	"""Solo para el jefe de la tienda que se ve (su Sales Person de jefe es de esa tienda)."""
+	lista = t.establecimientos_de_facturas(ctx.establecimiento)
+	if not (a.ventas_propias and lista and any(t.es_sales_person_de_jefe(sp) for sp in a.sales_persons)):
+		return None
+	anio = ctx.desde.year
+	desde, hasta = getdate(f"{anio}-01-01"), min(getdate(f"{anio}-12-31"), ctx.hoy)
+	meta = metas.meta_anual_de_tienda(t, ctx.establecimiento, anio, ctx.company)
+	vendido = ventas.ventas_de_tienda(lista, desde, hasta)
+	return {
+		"anio": anio,
+		"desde": str(desde),
+		"hasta": str(hasta),
+		"meta": meta,
+		"vendido": vendido,
+		"porcentaje": round(vendido / meta * 100, 1) if meta else None,
+		"falta": max(0.0, meta - vendido),
 	}
 
 
@@ -163,6 +185,7 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	# La barra de avance es de cada asesor (en la tarjeta de la tienda no aplica).
 	tarjeta["avance"] = datos[0].get("avance") if len(datos) == 1 and empleado else None
 	tarjeta["puntualidad"] = datos[0].get("puntualidad") if len(datos) == 1 and empleado else None
+	tarjeta["meta_anual"] = datos[0].get("meta_anual") if len(datos) == 1 and empleado else None
 	if detalle:
 		tarjeta["documentos"] = _documentos(junta)
 	return tarjeta

@@ -200,7 +200,9 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 		global_ = es_jefe_global(t, usuario)
 		ctx.establecimientos = establecimientos_con_asesores(t)
 		propios = [s.establecimiento for s in _del_tablero(t, sps)]
-		if not global_:
+		# Jefe de tienda que ve todas las tiendas y elige (como el jefe global).
+		ve_todas = global_ or (t.jefes_de_tienda_ven_todas and es_jefe_de_tienda(t, sps))
+		if not ve_todas:
 			ctx.establecimientos = [e for e in ctx.establecimientos if e in tiendas_del_jefe(t, sps)]
 			if not ctx.establecimientos:
 				ctx.mensaje = _(
@@ -210,7 +212,7 @@ def obtener(t: ConfigTablero, mes: str | None = None, establecimiento: str | Non
 				return ctx
 		if establecimiento and establecimiento not in ctx.establecimientos:
 			frappe.throw(_("{0} no atiende el establecimiento {1}.").format(t.titulo, establecimiento))
-		if not establecimiento and global_ and t.pedir_establecimiento and len(ctx.establecimientos) > 1:
+		if not establecimiento and ve_todas and t.pedir_establecimiento and len(ctx.establecimientos) > 1:
 			ctx.pedir_establecimiento = True
 			return ctx
 		ctx.establecimiento = establecimiento or next(
@@ -301,6 +303,11 @@ def es_jefe(t: ConfigTablero, usuario: str) -> bool:
 
 def es_jefe_global(t: ConfigTablero, usuario: str) -> bool:
 	return bool(set(frappe.get_roles(usuario)) & set(t.jefes_globales))
+
+
+def es_jefe_de_tienda(t: ConfigTablero, sps: list) -> bool:
+	"""Tiene un Sales Person de jefe de tienda (p. ej. «Jefe de Showroom …») en el tablero."""
+	return any(t.es_sales_person_de_jefe(s.name) for s in _del_tablero(t, sps))
 
 
 def tiendas_del_jefe(t: ConfigTablero, sps: list) -> list[str]:

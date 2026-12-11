@@ -126,15 +126,39 @@ class TestAlcanceRetail(FrappeTestCase):
 		):
 			return contexto.obtener(TABLERO, usuario="jefa@prueba.test")
 
-	def test_jefe_de_showroom_ve_solo_su_tienda(self):
+	def test_jefe_de_showroom_elige_el_pais_como_el_gerente(self):
+		# Andrea y Douglas (Sales Person «Jefe de Showroom …»): ven las dos tiendas y eligen.
 		sps = [
 			frappe._dict(name="Asesor Retail Prueba - UM", company="Umob S.A.", establecimiento=ABITO_GT),
 			frappe._dict(name=SP_JEFE_PA, company="Grupo Creative, S.A. / Panamá", establecimiento=ABITO_PA),
 		]
 		ctx = self._jefe(["Jefe de Abito"], sps)
 		self.assertTrue(ctx.es_jefe)
-		self.assertEqual(ctx.establecimientos, [ABITO_PA])
-		self.assertEqual(ctx.establecimiento, ABITO_PA)
+		self.assertEqual(set(ctx.establecimientos), {ABITO_PA, ABITO_GT})
+		self.assertTrue(ctx.pedir_establecimiento)
+
+	def test_jefe_de_showroom_entra_a_la_tienda_que_elige(self):
+		sps = [frappe._dict(name=SP_JEFE_PA, company="Grupo Creative, S.A. / Panamá", establecimiento=ABITO_PA)]
+		empleados = [frappe._dict(name="EMP-J", employee_name="Jefa", status="Active", designation="Jefe de Showroom Comercial")]
+		with (
+			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
+			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
+			patch.object(contexto, "establecimientos_con_asesores", return_value=[ABITO_PA, ABITO_GT]),
+			patch("frappe.get_roles", return_value=["Jefe de Abito"]),
+			patch("frappe.db.get_value", return_value="Umob S.A."),
+			patch("frappe.get_cached_value", return_value="GTQ"),
+		):
+			ctx = contexto.obtener(TABLERO, establecimiento=ABITO_GT, usuario="jefa@prueba.test")
+		self.assertFalse(ctx.pedir_establecimiento)
+		self.assertEqual(ctx.establecimiento, ABITO_GT)
+
+	def test_jefe_de_abito_sin_sales_person_de_jefe_ve_solo_su_tienda(self):
+		# Rol «Jefe de Abito» sin Sales Person «Jefe de Showroom …»: solo sus tiendas, sin elegir.
+		sps = [frappe._dict(name="Asesor Retail Prueba - UM", company="Umob S.A.", establecimiento=ABITO_GT)]
+		ctx = self._jefe(["Jefe de Abito"], sps)
+		self.assertEqual(ctx.establecimientos, [ABITO_GT])
+		self.assertFalse(ctx.pedir_establecimiento)
+		self.assertEqual(ctx.establecimiento, ABITO_GT)
 
 	def test_gerente_elige_la_tienda_antes_de_ver_datos(self):
 		ctx = self._jefe(["Gerente de negocios retail"], [])
@@ -308,11 +332,47 @@ class TestAlcanceRetail(FrappeTestCase):
 	def test_meta_de_la_tienda_es_la_del_jefe_de_showroom(self):
 		with (
 			patch("frappe.get_all", return_value=[SP_JEFE_PA]) as get_all,
-			patch.object(metas, "meta_total", return_value={"monto": 110000, "metas": ["M-1"]}),
+			patch.object(metas, "meta_total", return_value={"monto": 110000, "metas": ["M-1"]}) as meta_total,
 		):
 			meta = metas.meta_de_tienda(TABLERO, ABITO_PA, date(2026, 10, 1), date(2026, 10, 31))
 		self.assertEqual(meta, {RETAIL: 110000})
 		self.assertEqual(get_all.call_args.kwargs["filters"]["name"], ["like", "%Jefe de Showroom%"])
+		# Solo las metas de esa tienda (el jefe de GT tiene también las de Nogales de Cayalá).
+		self.assertEqual(meta_total.call_args.args[-1], ABITO_PA)
+
+	def test_meta_anual_suma_cada_mes_y_una_meta_de_varios_meses_aplica_en_cada_uno(self):
+		vigentes = [
+			frappe._dict(valor_deseado=546000, date_from=date(2026, 1, 1), date_to=date(2026, 2, 28)),
+			frappe._dict(valor_deseado=624000, date_from=date(2026, 3, 1), date_to=date(2026, 3, 31)),
+			frappe._dict(valor_deseado=1404000, date_from=date(2026, 12, 1), date_to=date(2026, 12, 31)),
+		]
+		with (
+			patch("frappe.get_all", return_value=["Jefe de Showroom Comercial Prueba - UM"]),
+			patch.object(metas, "metas_vigentes", return_value=vigentes) as mv,
+		):
+			total = metas.meta_anual_de_tienda(TABLERO, ABITO_GT, 2026, "Umob S.A.")
+		self.assertEqual(total, 546000 * 2 + 624000 + 1404000)
+		self.assertEqual(mv.call_args.args[-1], ABITO_GT)
+
+	def test_meta_anual_solo_en_la_tarjeta_del_jefe_de_la_tienda(self):
+		from crm_dashboard_v3.crm_tableros.common import consolidado
+
+		ctx = _ctx(es_jefe=True, desde=date(2026, 12, 1), hasta=date(2026, 12, 31), hoy=date(2026, 12, 11))
+		jefe = contexto.Asesor("EMP-D", "Douglas", "d@x", {"Jefe de Showroom Comercial Douglas - UM": RETAIL}, ventas_propias=True)
+		# Andrea en Guatemala: es jefa (de Panamá) pero aquí solo tiene Sales Person de asesora.
+		otra = contexto.Asesor("EMP-A", "Andrea", "a@x", {"Asesor Retail Andrea - UM": RETAIL}, ventas_propias=True)
+		asesor = contexto.Asesor("EMP-X", "Asesor", "x@x", {SP_ASESORA: RETAIL})
+		with (
+			patch.object(metas, "meta_anual_de_tienda", return_value=8935500),
+			patch.object(ventas, "ventas_de_tienda", return_value=6000000) as vt,
+		):
+			m = consolidado._meta_anual(jefe, TABLERO, ctx)
+			self.assertIsNone(consolidado._meta_anual(otra, TABLERO, ctx))
+			self.assertIsNone(consolidado._meta_anual(asesor, TABLERO, ctx))
+		self.assertEqual((m["anio"], m["meta"], m["vendido"]), (2026, 8935500, 6000000))
+		self.assertEqual(m["falta"], 2935500)
+		self.assertEqual(m["hasta"], "2026-12-11")
+		self.assertEqual(vt.call_args.args[0], ("Abito", "Abito Fontabella"))
 
 
 class TestListaDeHoy(FrappeTestCase):
