@@ -692,6 +692,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			return `
 				<div class="crm-cons-tarjeta ${t.es_tienda ? "crm-cons-tarjeta-tienda" : ""}">
 					<div class="crm-cons-tarjeta-cab"><strong>${this.e(t.nombre)}</strong>${this.tag(estado, texto_estado)}${abrir}</div>
+					${t.meta_anual ? crm_tableros.html_meta_anual(t.meta_anual, (m) => this.dinero(m)) : ""}
 					${t.avance ? crm_tableros.html_avance(t.avance, t.nombre, (m) => this.dinero(m)) : ""}
 					${t.puntualidad ? crm_tableros.html_puntualidad(t.puntualidad, t.nombre) : ""}
 					${tabla}
@@ -1062,6 +1063,36 @@ crm_tableros.html_puntualidad = (p, nombre) => {
 		</section>`;
 };
 
+// Meta anual de la tienda en la tarjeta del jefe de tienda, que no tiene meta propia
+// (common/consolidado.py: _meta_anual). Ventas de toda la tienda en el año contra la suma
+// de sus metas mensuales.
+crm_tableros.html_meta_anual = (m, dinero) => {
+	const e = crm_tableros.esc;
+	const fecha = (f) => frappe.datetime.str_to_user(f);
+	const ancho = m.meta > 0 ? Math.max(0, Math.min(100, (m.vendido / m.meta) * 100)) : 0;
+	const pct = m.porcentaje == null ? "—" : `${m.porcentaje}%`;
+	const estado = !m.meta
+		? __("Sin metas de la tienda cargadas para {0}.", [m.anio])
+		: m.falta > 0
+			? __("Faltan {0} para la meta anual", [dinero(m.falta)])
+			: __("¡Meta anual cumplida!");
+	return `
+		<section class="crm-card crm-meta-anual" aria-label="${e(__("Meta anual de la tienda {0}", [m.anio]))}">
+			<div class="crm-av-cabeza">
+				<div class="crm-kpi-titulo">${e(__("Meta anual de la tienda · {0}", [m.anio]))}</div>
+				<span class="crm-kpi-pie">${e(__("Ventas sin IVA del {0} al {1}", [fecha(m.desde), fecha(m.hasta)]))}</span>
+			</div>
+			<div class="crm-av-fila">
+				<span class="crm-av-subtitulo">${__("Vendido en el año")}</span>
+				<span><strong>${e(dinero(m.vendido))}</strong> = ${e(pct)} ${__("de {0}", [dinero(m.meta)])}</span>
+			</div>
+			<div class="crm-av-barra" role="img" aria-label="${e(__("{0} vendido, {1} de la meta anual de {2}", [dinero(m.vendido), pct, dinero(m.meta)]))}">
+				<span class="crm-av-azul" style="width:${ancho}%"></span>
+			</div>
+			<div class="crm-av-leyenda"><strong>${e(estado)}</strong></div>
+		</section>`;
+};
+
 crm_tableros.html_avance = (av, nombre, dinero) => {
 	const e = crm_tableros.esc;
 	const pct = (n) => (n == null ? "—" : `${Math.round(n)}%`);
@@ -1102,9 +1133,13 @@ crm_tableros.html_avance = (av, nombre, dinero) => {
 	}
 
 	const total = av.total || 0;
-	// Escala: lo máximo que puede recibir con su comisión actual (comisión + bono al tope).
-	const maximo = Math.max(total, (av.comision || 0) * (1 + (av.tope_bono || 0) / 100));
+	// Escala: lo que recibirá en el mes cuando se cobre todo lo facturado (comisión + bono).
+	const maximo = Math.max(total, av.total_mes || 0);
 	const parte = (n) => (maximo > 0 ? Math.max(0, Math.min(100, (n / maximo) * 100)) : 0);
+	const nota_bono = av.excedente_valido > 0
+		? __("excedente {0} × tu tasa, según lo cobrado", [dinero(av.excedente_valido)])
+		: __("al pasar tu meta, el excedente vuelve a comisionar");
+	const por_cobrar = (av.comision_por_cobrar || 0) + (av.bono_por_cobrar || 0);
 	const todas_las_tasas = [...new Set(av.por_sales_person.flatMap((s) => s.tasas))].sort();
 	const recibes = `
 		<div class="crm-av-bloque">
@@ -1116,13 +1151,14 @@ crm_tableros.html_avance = (av, nombre, dinero) => {
 				<span class="crm-av-azul" style="width:${parte(av.comision)}%"></span>
 				<span class="crm-av-naranja" style="left:${parte(av.comision)}%;width:${parte(av.bono)}%"></span>
 			</div>
-			<div class="crm-av-escala"><span style="left:100%">${__("Con bono máximo")} ${e(dinero(maximo))}</span></div>
+			<div class="crm-av-escala"><span style="left:100%">${__("Cuando se cobre todo")} ${e(dinero(maximo))}</span></div>
 			<dl class="crm-av-montos">
 				<div><dt><i class="crm-av-punto crm-av-azul"></i>${__("Comisión")} <small>(${e(tasas(todas_las_tasas))} ${__("sobre lo cobrado")})</small></dt><dd>${e(dinero(av.comision))}</dd></div>
-				<div><dt><i class="crm-av-punto crm-av-naranja"></i>${__("Bono por sobrecumplimiento")} <small>(${e(pct(av.pct_bono))} ${__("de tu comisión; tope {0}", [pct(av.tope_bono)])})</small></dt><dd>${e(dinero(av.bono))}</dd></div>
+				<div><dt><i class="crm-av-punto crm-av-naranja"></i>${__("Bono por sobrecumplimiento")} <small>(${e(nota_bono)})</small></dt><dd>${e(dinero(av.bono))}</dd></div>
 				<div class="crm-av-total"><dt>${__("Total")}</dt><dd>${e(dinero(total))}</dd></div>
 			</dl>
-			${av.comision_por_cobrar > 0 ? `<div class="crm-kpi-pie">${e(__("Además, {0} de comisión cuando se cobre lo que ya facturaste.", [dinero(av.comision_por_cobrar)]))}</div>` : ""}
+			${por_cobrar > 0 ? `<div class="crm-kpi-pie">${e(__("Además, {0} de comisión y {1} de bono cuando se cobre lo que ya facturaste.", [dinero(av.comision_por_cobrar), dinero(av.bono_por_cobrar)]))}</div>` : ""}
+			${av.meta > 0 ? `<div class="crm-kpi-pie">${e(__("El excedente cuenta hasta el doble de tu meta: bono máximo {0}.", [dinero(av.bono_maximo)]))}</div>` : ""}
 		</div>`;
 
 	const detalle = av.por_sales_person.length > 1

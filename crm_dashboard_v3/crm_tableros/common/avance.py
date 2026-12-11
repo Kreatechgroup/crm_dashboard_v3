@@ -1,13 +1,14 @@
 """Avance de la meta del mes, comisión y bono por sobrecumplimiento (tarjeta «Lo que recibís»).
 
-Común a CRM Proyectos y CRM Retail. Reglas (soporte, 2026-12-08):
+Común a CRM Proyectos y CRM Retail. Reglas (guía «Así se calcula tu comisión», 2026-12-11):
 
 - Facturado: el mismo de la meta (sin IVA, atribuido por Comisiones Asesor, sin las facturas
   marcadas «No suma a la meta»).
-- Comisión: sobre lo **cobrado**, factura por factura con el % del Sales Person de cada una
-  (``ventas._fila``); lo facturado aún sin cobrar queda como comisión por cobrar.
-- Bono: comisión × % que el facturado pasa de la meta, con tope (``ConfigTablero.tope_bono``,
-  100 % = el bono llega como máximo a la comisión, al doble de la meta).
+- Comisión normal: venta × tasa, sin techo, factura por factura con el % del Sales Person
+  de cada una (``ventas._fila``). Se paga lo **cobrado**; lo demás queda por cobrar.
+- Bono SC: mín(venta − meta, meta) × tasa. El excedente cuenta solo hasta el doble de la meta
+  (``ConfigTablero.tope_bono`` = % de la meta que cuenta como excedente; 100 = hasta el doble).
+  Se libera en proporción a lo cobrado: bono = comisión × excedente válido ÷ venta.
 - Meta combinada de todos los Sales Person del asesor, con el detalle por Sales Person.
 """
 
@@ -19,25 +20,56 @@ def _pct(parte: float, total: float) -> float | None:
 	return parte / total * 100 if total else None
 
 
-def resumen(facturado: float, meta: float, comision: float, tope_bono: float) -> dict:
-	"""Cumplimiento, falta / excedente, bono y total. Sin meta no hay bono."""
+def resumen(
+	facturado: float,
+	meta: float,
+	comision: float,
+	tope_bono: float,
+	comision_por_cobrar: float = 0.0,
+	comision_meta: float | None = None,
+	por_cobrar_meta: float | None = None,
+) -> dict:
+	"""Cumplimiento, falta / excedente y bono. Sin meta no hay bono.
+
+	``comision`` es la de lo cobrado; ``comision_por_cobrar``, la de lo facturado sin cobrar.
+	``comision_meta`` / ``por_cobrar_meta``: las mismas, solo de las facturas que suman a la
+	meta (el bono sale de ellas); por defecto, todas.
+	"""
+	comision_meta = comision if comision_meta is None else comision_meta
+	por_cobrar_meta = flt(comision_por_cobrar) if por_cobrar_meta is None else por_cobrar_meta
 	porcentaje = _pct(facturado, meta)
-	sobre = max(0.0, porcentaje - 100) if porcentaje is not None else 0.0
-	pct_bono = min(sobre, flt(tope_bono))
-	bono = comision * pct_bono / 100
+	excedente = max(0.0, facturado - meta) if meta else 0.0
+	tope = meta * flt(tope_bono) / 100
+	excedente_valido = min(excedente, tope)
+	# Parte de la comisión que se paga como bono: excedente válido ÷ venta (= mín(venta − meta,
+	# meta) × tasa, en proporción a lo cobrado y con la tasa de cada factura).
+	pct_bono = excedente_valido / facturado * 100 if facturado > 0 else 0.0
+	bono = comision_meta * pct_bono / 100
+	bono_mes = (comision_meta + por_cobrar_meta) * pct_bono / 100
+	comision_mes = comision + flt(comision_por_cobrar)
+	# Tasa efectiva (promedio de las tasas de sus facturas): para el bono máximo con su meta.
+	tasa = (comision_meta + por_cobrar_meta) / facturado * 100 if facturado > 0 else 0.0
 	return {
 		"meta": meta,
 		"facturado": facturado,
 		"porcentaje": porcentaje,
 		"doble_meta": meta * 2,
 		"falta": max(0.0, meta - facturado),
-		"excedente": max(0.0, facturado - meta) if meta else 0.0,
-		"sobre_meta": sobre,
+		"excedente": excedente,
+		"excedente_valido": excedente_valido,
+		"sobre_meta": max(0.0, porcentaje - 100) if porcentaje is not None else 0.0,
+		"al_tope": bool(tope) and excedente >= tope,
 		"pct_bono": pct_bono,
 		"tope_bono": flt(tope_bono),
+		"tasa": tasa,
 		"comision": comision,
 		"bono": bono,
 		"total": comision + bono,
+		"comision_por_cobrar": flt(comision_por_cobrar),
+		"bono_por_cobrar": bono_mes - bono,
+		"bono_mes": bono_mes,
+		"bono_maximo": tope * tasa / 100,
+		"total_mes": comision_mes + bono_mes,
 	}
 
 
@@ -51,21 +83,24 @@ def mensaje(r: dict) -> str:
 	if p < 50:
 		return _("Llevas {0}% de tu meta. Cada venta te acerca.").format(round(p))
 	if p < 100:
-		return _("¡Vas a más de la mitad! Al pasar tu meta empiezas a ganar bono.")
-	if r["sobre_meta"] < 1:
-		return _("¡Llegaste a tu meta! Desde aquí cada venta sube tu bono.")
-	if r["pct_bono"] >= r["tope_bono"] > 0:
-		return _("¡Bono máximo! Pasaste tu meta por {0}%: bono = {1}% de tu comisión.").format(
-			round(r["sobre_meta"]), round(r["pct_bono"])
-		)
-	fraccion = {25: _("una cuarta parte"), 50: _("la mitad"), 75: _("tres cuartas partes")}.get(round(r["sobre_meta"]))
-	if fraccion:
-		return _("Pasaste tu meta por {0} → bono = {0} de tu comisión.").format(fraccion)
-	return _("Pasaste tu meta por {0}% → bono = {0}% de tu comisión.").format(round(r["sobre_meta"]))
+		return _("¡Vas a más de la mitad! Lo que vendas arriba de tu meta comisiona doble.")
+	if r["excedente"] <= 0:
+		return _("¡Llegaste a tu meta! Desde aquí cada venta comisiona doble.")
+	if r["al_tope"]:
+		return _("¡Bono máximo! Llegaste al doble de tu meta; lo que vendas de más sigue sumando comisión normal.")
+	return _("Pasaste tu meta: lo que vendes arriba de ella vuelve a comisionar con tu tasa.")
 
 
 def _vacio() -> dict:
-	return {"meta": 0.0, "facturado": 0.0, "comision": 0.0, "por_cobrar": 0.0, "tasas": set()}
+	return {
+		"meta": 0.0,
+		"facturado": 0.0,
+		"comision": 0.0,
+		"por_cobrar": 0.0,
+		"comision_meta": 0.0,
+		"por_cobrar_meta": 0.0,
+		"tasas": set(),
+	}
 
 
 def calcular(filas: list, metas_vigentes: list, sales_persons: dict[str, str], tope_bono: float) -> dict | None:
@@ -92,6 +127,8 @@ def calcular(filas: list, metas_vigentes: list, sales_persons: dict[str, str], t
 		d = detalle.setdefault(sp, _vacio())
 		if f.cuenta_meta:
 			d["facturado"] += flt(f.monto)
+			d["comision_meta"] += flt(f.comision)
+			d["por_cobrar_meta"] += flt(f.comision_futura)
 		d["comision"] += flt(f.comision)
 		d["por_cobrar"] += flt(f.comision_futura)
 		if f.tasa:
@@ -101,16 +138,30 @@ def calcular(filas: list, metas_vigentes: list, sales_persons: dict[str, str], t
 	facturado = sum(d["facturado"] for d in detalle.values())
 	if not meta and not facturado:
 		return None
-	r = resumen(facturado, meta, sum(d["comision"] for d in detalle.values()), tope_bono)
-	r["comision_por_cobrar"] = sum(d["por_cobrar"] for d in detalle.values())
+	r = resumen(
+		facturado,
+		meta,
+		sum(d["comision"] for d in detalle.values()),
+		tope_bono,
+		sum(d["por_cobrar"] for d in detalle.values()),
+		sum(d["comision_meta"] for d in detalle.values()),
+		sum(d["por_cobrar_meta"] for d in detalle.values()),
+	)
 	r["mensaje"] = mensaje(r)
 	r["por_sales_person"] = [
 		{
 			"sales_person": sp,
 			"modelo": sales_persons.get(sp, ""),
 			"tasas": sorted(d["tasas"]),
-			"comision_por_cobrar": d["por_cobrar"],
-			**resumen(d["facturado"], d["meta"], d["comision"], tope_bono),
+			**resumen(
+				d["facturado"],
+				d["meta"],
+				d["comision"],
+				tope_bono,
+				d["por_cobrar"],
+				d["comision_meta"],
+				d["por_cobrar_meta"],
+			),
 		}
 		for sp, d in detalle.items()
 		if d["meta"] or d["facturado"]

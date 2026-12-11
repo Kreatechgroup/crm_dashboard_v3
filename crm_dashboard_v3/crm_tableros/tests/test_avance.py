@@ -28,16 +28,35 @@ SALES_PERSONS = {SP_PROY: "Proyectos", SP_RET: "Retail"}
 
 
 class TestAvance(FrappeTestCase):
-	def test_ejemplo_del_soporte(self):
-		# Q256,500 facturado contra Q171,000 de meta, 1.25 %: 150 %, comisión 3,206.25,
-		# bono la mitad (1,603.13) y total 4,809.38.
-		r = avance.resumen(256500, 171000, 256500 * 1.25 / 100, 100)
-		self.assertAlmostEqual(r["porcentaje"], 150)
-		self.assertAlmostEqual(r["comision"], 3206.25)
-		self.assertAlmostEqual(r["bono"], 1603.125)
-		self.assertAlmostEqual(r["total"], 4809.375)
-		self.assertEqual((r["doble_meta"], r["excedente"], r["falta"]), (342000, 85500, 0))
-		self.assertIn("la mitad", avance.mensaje(r))
+	# Ejemplos de la guía «Así se calcula tu comisión»: meta Q171,000, tasa 1.25 %, todo cobrado.
+	def test_guia_venta_250000(self):
+		r = avance.resumen(250000, 171000, 3125, 100)
+		self.assertEqual((r["excedente"], r["excedente_valido"]), (79000, 79000))
+		self.assertAlmostEqual(r["bono"], 987.5)
+		self.assertAlmostEqual(r["total"], 4112.5)
+		self.assertIn("vuelve a comisionar", avance.mensaje(r))
+
+	def test_guia_doble_de_la_meta(self):
+		r = avance.resumen(342000, 171000, 4275, 100)
+		self.assertAlmostEqual(r["bono"], 2137.5)
+		self.assertAlmostEqual(r["total"], 6412.5)
+		self.assertTrue(r["al_tope"])
+
+	def test_guia_arriba_del_doble_el_bono_queda_en_su_maximo(self):
+		r = avance.resumen(400000, 171000, 5000, 100)
+		self.assertEqual((r["excedente"], r["excedente_valido"]), (229000, 171000))
+		self.assertAlmostEqual(r["bono"], 2137.5)
+		self.assertAlmostEqual(r["bono_maximo"], 2137.5)
+		self.assertAlmostEqual(r["total"], 7137.5)
+		self.assertIn("máximo", avance.mensaje(r))
+
+	def test_el_bono_se_libera_en_proporcion_a_lo_cobrado(self):
+		# Abigail, dic. 2026: Q737,399.07 contra Q470,250; cobrado Q156,996.80 (comisión 1,962.46).
+		r = avance.resumen(737399.07, 470250, 1962.46, 100, 7255.03)
+		self.assertAlmostEqual(r["bono_mes"], 267149.07 * 0.0125, places=1)
+		self.assertAlmostEqual(r["bono"], 710.97, places=1)
+		self.assertAlmostEqual(r["bono"] + r["bono_por_cobrar"], r["bono_mes"])
+		self.assertAlmostEqual(r["total_mes"], 9217.49 + r["bono_mes"])
 
 	def test_bajo_la_meta_no_hay_bono(self):
 		r = avance.resumen(100000, 171000, 1250, 100)
@@ -49,13 +68,6 @@ class TestAvance(FrappeTestCase):
 		r = avance.resumen(171000, 171000, 2137.5, 100)
 		self.assertEqual((r["bono"], r["excedente"]), (0, 0))
 		self.assertIn("Llegaste", avance.mensaje(r))
-
-	def test_el_bono_tiene_tope(self):
-		# 250 % de la meta: pasa por 150 %, pero el bono llega como máximo a la comisión.
-		r = avance.resumen(427500, 171000, 5000, 100)
-		self.assertAlmostEqual(r["sobre_meta"], 150)
-		self.assertEqual((r["pct_bono"], r["bono"], r["total"]), (100, 5000, 10000))
-		self.assertIn("máximo", avance.mensaje(r))
 
 	def test_sin_meta_no_hay_bono_ni_porcentaje(self):
 		r = avance.resumen(50000, 0, 500, 100)
@@ -72,8 +84,9 @@ class TestAvance(FrappeTestCase):
 		r = avance.calcular(filas, metas, SALES_PERSONS, 100)
 		self.assertEqual((r["meta"], r["facturado"]), (171000, 256500))
 		self.assertAlmostEqual(r["comision"], 3347.5)
-		# El bono sale de la meta combinada (150 %), no de cada Sales Person.
-		self.assertAlmostEqual(r["bono"], 3347.5 * 0.5)
+		# El bono sale de la meta combinada: excedente 85,500 de 256,500 vendidos, cada
+		# factura con su tasa (= 85,500 × tasa promedio).
+		self.assertAlmostEqual(r["bono"], 3347.5 * 85500 / 256500)
 		por_sp = {s["sales_person"]: s for s in r["por_sales_person"]}
 		self.assertEqual(por_sp[SP_PROY]["porcentaje"], 200)
 		self.assertEqual(por_sp[SP_RET]["tasas"], [1.5])
@@ -83,6 +96,12 @@ class TestAvance(FrappeTestCase):
 		r = avance.calcular(filas, [_meta(SP_RET, 10000)], SALES_PERSONS, 100)
 		self.assertEqual(r["facturado"], 1000)
 		self.assertAlmostEqual(r["comision"], 18.75)
+
+	def test_no_suma_a_la_meta_no_genera_bono(self):
+		filas = [_fila(SP_RET, 1500, 18.75), _fila(SP_RET, 500, 6.25, cuenta_meta=False)]
+		r = avance.calcular(filas, [_meta(SP_RET, 1000)], SALES_PERSONS, 100)
+		# Excedente 500 × 1.25 % = 6.25; la factura que no suma no infla el bono.
+		self.assertAlmostEqual(r["bono"], 6.25)
 
 	def test_nota_de_credito_resta(self):
 		filas = [_fila(SP_RET, 1000, 12.5), _fila(SP_RET, -200, -2.5)]

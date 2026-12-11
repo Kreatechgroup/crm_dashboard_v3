@@ -169,3 +169,37 @@ def por_mes(filas: list) -> dict[tuple[str, str], float]:
 	for f in filas:
 		totales[(f.fecha.strftime("%Y-%m"), f.modelo)] += f.monto
 	return totales
+
+
+def ventas_de_tienda(establecimientos_lista: tuple[str, ...], desde, hasta) -> float:
+	"""Venta sin IVA de toda la tienda en el periodo, para la meta anual del jefe de tienda.
+
+	Igual que la consulta de metas de soporte: facturas enviadas con ``establecimiento_lista``
+	de la tienda (de cualquier empresa), sin las marcadas «No calcular comisiones»; cada una
+	× la distribución de cada fila de Comisiones Asesor de su orden (100 % si no tiene).
+	Las notas de crédito restan.
+	"""
+	if not establecimientos_lista:
+		return 0.0
+	sin_comision = (
+		"and ifnull(inv.no_calcular_comisiones, 0) = 0"
+		if frappe.db.has_column("Sales Invoice", "no_calcular_comisiones")
+		else ""
+	)
+	fila = frappe.db.sql(
+		f"""
+		select sum(sub.monto) from (
+			select max(inv.base_net_total) * coalesce(max(tca.distribucion), 100) / 100 as monto
+			from `tabSales Invoice` inv
+			join `tabSales Invoice Item` tsi on tsi.parent = inv.name
+			left join `tabSales Order` tso on tso.name = tsi.sales_order
+			left join `tabComisiones Asesores` tca on tca.parent = tso.name
+			where inv.docstatus = 1 {sin_comision}
+				and inv.establecimiento_lista in %(lista)s
+				and inv.posting_date between %(desde)s and %(hasta)s
+			group by inv.name, tca.name
+		) sub
+		""",
+		{"lista": tuple(establecimientos_lista), "desde": desde, "hasta": hasta},
+	)
+	return flt(fila[0][0]) if fila else 0.0

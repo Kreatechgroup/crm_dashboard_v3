@@ -133,6 +133,14 @@ TABLERO = ConfigTablero(
 		(ABITO_PA, "Abito Panamá · Dream Plaza", "Panamá"),
 	),
 	pedir_establecimiento=True,
+	jefes_de_tienda_ven_todas=True,
+	# Meta anual del jefe de showroom contra las ventas de toda la tienda (consulta de metas
+	# de soporte): Abito GT suma las facturas de «Abito» (Grupo Creative S.A.) y de «Abito
+	# Fontabella» (Umob); Abito PA, las de «Grupo Creative».
+	facturas_de_tienda=(
+		(ABITO_GT, ("Abito", "Abito Fontabella")),
+		(ABITO_PA, ("Grupo Creative",)),
+	),
 	# Asesores de venta («Asesor de Ventas Retail», «Asesor Retail Panamá») y jefes de
 	# showroom. Otros puestos con Sales Person o rol de asesor (p. ej. logística) no cuentan.
 	puestos_asesor=("Asesor", "Jefe de Showroom"),
