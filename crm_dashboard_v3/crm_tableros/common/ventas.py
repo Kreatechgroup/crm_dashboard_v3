@@ -43,19 +43,28 @@ def _columna_no_suma_meta() -> str:
 
 
 def facturas_atribuidas(
-	sales_persons: dict[str, str], usuario: str, company: str, desde, hasta, modelo_por_defecto: str
+	sales_persons: dict[str, str],
+	usuario: str,
+	company: str,
+	desde,
+	hasta,
+	modelo_por_defecto: str,
+	companias: list[str] | None = None,
 ) -> list[frappe._dict]:
 	"""Una fila por factura y Sales Person (o por factura propia sin orden).
 
-	``company`` es la del tablero: se suman sus ventas y las de las empresas con su moneda.
-	Cada fila dice si cuenta para la meta (``cuenta_meta``): no cuenta si la factura tiene
-	marcada la casilla «No suma a la meta».
+	``company`` es la del tablero: se suman sus ventas y las de las empresas con su moneda
+	(o las de ``companias``, si se dan). Cada fila dice si cuenta para la meta
+	(``cuenta_meta``): no cuenta si la factura tiene marcada la casilla «No suma a la meta».
 	"""
 	no_suma = _columna_no_suma_meta()
 	if not company or not (sales_persons or usuario):
 		return []
+	companias = companias if companias is not None else empresas_de_la_moneda(company)
+	if not companias:
+		return []
 	params = {
-		"companias": tuple(empresas_de_la_moneda(company)),
+		"companias": tuple(companias),
 		"desde": desde,
 		"hasta": hasta,
 		"sps": tuple(sales_persons) or ("",),
@@ -111,6 +120,39 @@ def facturas_atribuidas(
 		sp = sp_por_modelo.get(modelo_por_defecto)
 		filas.append(_fila(f, modelo_por_defecto, sp, 100, tasas.get(sp, 0), propia=True))
 	return sorted(filas, key=lambda x: (x.fecha, x.name))
+
+
+def ventas_en_otras_monedas(
+	sales_persons: dict[str, str], usuario: str, company: str, desde, hasta, modelo_por_defecto: str
+) -> list[frappe._dict]:
+	"""Facturas del asesor en empresas de **otra moneda** que la del tablero (p. ej. las de
+	Guatemala de una jefa de Panamá). No suman a su meta: se comisionan en su país.
+
+	Cada fila trae además su moneda y su ``establecimiento_lista`` (para decir de qué país es).
+	"""
+	misma = set(empresas_de_la_moneda(company)) if company else set()
+	monedas = {
+		c.name: c.default_currency
+		for c in frappe.get_all("Company", fields=["name", "default_currency"])
+		if c.name not in misma
+	}
+	if not monedas:
+		return []
+	filas = facturas_atribuidas(sales_persons, usuario, company, desde, hasta, modelo_por_defecto, list(monedas))
+	if not filas:
+		return []
+	tiendas = {}
+	if frappe.db.has_column("Sales Invoice", "establecimiento_lista"):
+		tiendas = dict(
+			frappe.db.sql(
+				"select name, establecimiento_lista from `tabSales Invoice` where name in %(n)s",
+				{"n": tuple({f.name for f in filas})},
+			)
+		)
+	for f in filas:
+		f.moneda = monedas.get(f.empresa)
+		f.establecimiento_lista = tiendas.get(f.name)
+	return filas
 
 
 def _fila(f, modelo, sales_person, distribucion, tasa, propia=False) -> frappe._dict:

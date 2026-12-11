@@ -1006,7 +1006,7 @@ button.crm-kpi-valor:hover,
 .crm-cons-tarjeta .crm-avance { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
 
 /* Puntualidad del mes en el Consolidado (reporte de RR. HH., common/puntualidad.py). */
-.crm-cons-tarjeta .crm-puntualidad, .crm-cons-tarjeta .crm-meta-anual { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
+.crm-cons-tarjeta .crm-puntualidad, .crm-cons-tarjeta .crm-meta-anual, .crm-cons-tarjeta .crm-otras-monedas { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
 .crm-pu-abrir { margin-left: 8px; color: var(--crm-acento); font-weight: 600; }
 .crm-pu-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .crm-pu-chip { display: flex; flex-direction: column; gap: 2px; min-width: 120px; padding: 6px 10px; border-radius: 8px; background: var(--crm-sutil); border: 1px solid var(--crm-borde-suave); color: var(--crm-texto-2); }
