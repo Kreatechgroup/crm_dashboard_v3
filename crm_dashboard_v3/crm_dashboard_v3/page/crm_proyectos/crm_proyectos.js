@@ -180,9 +180,9 @@ class TableroProyectos extends BaseProyectos {
 		});
 	}
 
-	cargar_consolidado() {
+	cargar_consolidado(freeze = true) {
 		return crm_tableros
-			.llamar(API_PROYECTOS + "get_consolidado", this.args(), { mensaje: __("Calculando consolidado…") })
+			.llamar(API_PROYECTOS + "get_consolidado", this.args(), { freeze, mensaje: __("Calculando consolidado…") })
 			.then((c) => {
 				this.consolidado = c;
 				this.pintar_consolidado();

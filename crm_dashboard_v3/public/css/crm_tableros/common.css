@@ -976,3 +976,46 @@ button.crm-kpi-valor:hover,
 /* Texto de cierre de una oportunidad ganada o perdida. */
 .crm .crm-op-resultado { margin: 14px 0 0; font-size: 13px; line-height: 1.5; }
 .crm .crm-grafica-tit-chica { font-size: 12px; font-weight: 600; }
+
+/* Barra de avance de la meta, comisión y bono (crm_tableros.html_avance) */
+.crm-avance { --crm-av-azul: #2563eb; --crm-av-naranja: #ea580c; margin-top: 14px; }
+.crm-av-cabeza { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.crm-av-mensaje { margin: 0; font-weight: 600; color: var(--crm-av-naranja); }
+.crm-av-cuerpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 28px; margin-top: 10px; }
+.crm-av-fila { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.crm-av-subtitulo { color: var(--crm-muted); font-weight: 600; }
+.crm-av-barra { position: relative; height: 16px; border-radius: 8px; background: var(--crm-gris-bg); margin: 10px 0 4px; overflow: visible; }
+.crm-av-barra > .crm-av-azul, .crm-av-barra > .crm-av-naranja { position: absolute; top: 0; height: 100%; }
+.crm-av-barra > .crm-av-azul { left: 0; border-radius: 8px 0 0 8px; }
+.crm-av-azul { background: var(--crm-av-azul); }
+.crm-av-naranja { background: var(--crm-av-naranja); }
+.crm-av-marca { position: absolute; top: -4px; width: 2px; height: 24px; background: var(--crm-texto); }
+.crm-av-marca-doble { background: var(--crm-muted); opacity: 0.7; }
+.crm-av-escala { position: relative; height: 18px; font-size: 12px; color: var(--crm-muted); }
+.crm-av-escala > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.crm-av-escala > span:last-child { transform: translateX(-100%); }
+.crm-av-leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; margin-top: 4px; }
+.crm-av-punto { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.crm-av-montos { margin: 8px 0 0; }
+.crm-av-montos > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--crm-linea); }
+.crm-av-montos dt { font-weight: 400; }
+.crm-av-montos dd { margin: 0; font-variant-numeric: tabular-nums; }
+.crm-av-total { font-weight: 700; border-bottom: 0 !important; }
+.crm-av-detalle { margin-top: 12px; }
+.crm-av-detalle summary { cursor: pointer; color: var(--crm-acento); font-weight: 600; }
+.crm-cons-tarjeta .crm-avance { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
+
+/* Puntualidad del mes en el Consolidado (reporte de RR. HH., common/puntualidad.py). */
+.crm-cons-tarjeta .crm-puntualidad { margin: 10px 0 4px; box-shadow: none; border: 1px solid var(--crm-borde); }
+.crm-pu-abrir { margin-left: 8px; color: var(--crm-acento); font-weight: 600; }
+.crm-pu-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.crm-pu-chip { display: flex; flex-direction: column; gap: 2px; min-width: 120px; padding: 6px 10px; border-radius: 8px; background: var(--crm-sutil); border: 1px solid var(--crm-borde-suave); color: var(--crm-texto-2); }
+.crm-pu-chip span { font-size: 12px; color: var(--crm-muted); }
+.crm-pu-chip strong { font-size: 16px; }
+.crm-pu-green { background: var(--crm-verde-suave); border-color: var(--crm-verde-bg); }
+.crm-pu-green strong { color: var(--crm-verde-tx); }
+.crm-pu-red { background: var(--crm-rojo-suave); border-color: var(--crm-rojo-borde); }
+.crm-pu-red strong { color: var(--crm-rojo-tx); }
+.crm-pu-orange { background: var(--crm-ambar-bg); border-color: var(--crm-ambar-bg); }
+.crm-pu-orange strong { color: var(--crm-ambar-tx); }
+.crm-pu-blue strong { color: var(--crm-retail-tx); }

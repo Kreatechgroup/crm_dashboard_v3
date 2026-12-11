@@ -624,6 +624,12 @@ class TestValidacionesRetail(FrappeTestCase):
 			doc = self._validar(self._op(opportunity_amount=1500))
 		self.assertTrue(doc.expected_closing)
 
+	def test_presupuesto_declarado_cuenta_como_monto_desde_su_formulario(self):
+		# Los asesores de Abito llenan el presupuesto y dejan opportunity_amount en cero.
+		with _guardado_desde(FORMULARIO):
+			doc = self._validar(self._op(presupuesto_declarado_por_el_cliente=2465))
+		self.assertTrue(doc.expected_closing)
+
 	def test_monto_cero_desde_un_script_o_desde_otro_documento_se_guarda(self):
 		for contexto in (_guardado_desde("gclik"), _guardado_desde(FORMULARIO, doctype="Quotation", name="QTN-1")):
 			with contexto:

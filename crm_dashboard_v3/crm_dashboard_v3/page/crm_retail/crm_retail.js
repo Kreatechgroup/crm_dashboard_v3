@@ -144,8 +144,8 @@ class TableroRetail extends BaseRetail {
 		});
 	}
 
-	cargar_consolidado() {
-		return crm_tableros.llamar(API_RETAIL + "get_consolidado", this.args(), { mensaje: __("Calculando consolidado…") }).then((c) => {
+	cargar_consolidado(freeze = true) {
+		return crm_tableros.llamar(API_RETAIL + "get_consolidado", this.args(), { freeze, mensaje: __("Calculando consolidado…") }).then((c) => {
 			this.consolidado = c;
 			this.pintar_consolidado();
 		});

@@ -291,8 +291,15 @@ doc_events = {
 		"on_submit": "crm_dashboard_v3.crm_tableros.common.eventos.sincronizar_ganadas_desde_orden",
 	},
 	# Venta POS cancelada o devuelta después de ganar: comentario en la oportunidad (no se modifica).
+	# Además, toda factura enviada o cancelada avisa a los tableros abiertos (barra de avance).
 	"Sales Invoice": {
-		"on_submit": "crm_dashboard_v3.crm_tableros.common.venta_pos.avisar_devolucion",
-		"on_cancel": "crm_dashboard_v3.crm_tableros.common.venta_pos.avisar_cancelacion",
+		"on_submit": [
+			"crm_dashboard_v3.crm_tableros.common.venta_pos.avisar_devolucion",
+			"crm_dashboard_v3.crm_tableros.common.eventos.avisar_tableros_venta",
+		],
+		"on_cancel": [
+			"crm_dashboard_v3.crm_tableros.common.venta_pos.avisar_cancelacion",
+			"crm_dashboard_v3.crm_tableros.common.eventos.avisar_tableros_venta",
+		],
 	},
 }
