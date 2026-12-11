@@ -45,8 +45,8 @@ class ConfigTablero:
 	# Un jefe de tienda con Sales Person en la tienda aparece también como asesor con
 	# «ventas propias» (sin meta individual: su meta es la de la tienda).
 	jefes_con_ventas_propias: bool = False
-	# Bono por sobrecumplimiento (common/avance.py): % máximo de la comisión. 100 = el bono
-	# llega como máximo a la comisión, al doble de la meta (soporte, 2026-12-08).
+	# Bono por sobrecumplimiento (common/avance.py): % de la meta que cuenta como excedente.
+	# 100 = el excedente cuenta hasta el doble de la meta (bono máximo = meta × tasa).
 	tope_bono: float = 100
 	# Reporte de RR. HH. cuya puntualidad del asesor se muestra en el Consolidado
 	# (common/puntualidad.py). Vacío = no se muestra.
