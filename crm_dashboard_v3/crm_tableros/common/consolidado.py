@@ -69,12 +69,26 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 		fila.asesor_nombre = a.nombre
 	facturas_mes = [f for f in filas_hist if ctx.desde <= f.fecha <= ctx.hasta]
 	vigentes = metas.metas_vigentes(list(a.sales_persons_de_meta), t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
+	meta_anual = _meta_anual(a, t, ctx)
+	av = avance.calcular(facturas_mes, vigentes, a.sales_persons, t.tope_bono)
+	if av and a.ventas_propias and not av["meta"]:
+		# El jefe de tienda no tiene meta individual: su meta es la de la tienda.
+		av["mensaje"] = (
+			_("Tu meta es la de la tienda (ver meta anual). Aquí, tu comisión por tus ventas propias.")
+			if meta_anual
+			else _("Tu meta es la de la tienda. Aquí, tu comisión por tus ventas propias.")
+		)
 	return {
 		"meta": metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company),
 		# Barra de avance de la meta, comisión y bono del asesor (common/avance.py).
-		"avance": avance.calcular(facturas_mes, vigentes, a.sales_persons, t.tope_bono),
+		"avance": av,
 		# Jefe de tienda (sin meta propia): meta anual de la tienda contra sus ventas del año.
-		"meta_anual": _meta_anual(a, t, ctx),
+		"meta_anual": meta_anual,
+		# Ventas del mes en otro país (otra moneda): se ven, pero no suman a la meta del tablero.
+		"otras_monedas": _otras_monedas(
+			ventas.ventas_en_otras_monedas(sps, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto),
+			t,
+		),
 		# Puntualidad del mes, del reporte de RR. HH. (common/puntualidad.py).
 		"puntualidad": puntualidad.del_empleado(t.reporte_puntualidad, a.empleado, ctx.desde, ctx.hasta, ctx.hoy),
 		"facturas": facturas_mes,
@@ -105,6 +119,29 @@ def _meta_anual(a, t, ctx) -> dict | None:
 		"porcentaje": round(vendido / meta * 100, 1) if meta else None,
 		"falta": max(0.0, meta - vendido),
 	}
+
+
+def _otras_monedas(filas: list, t) -> list[dict]:
+	"""Ventas en otra moneda agrupadas por país (o empresa) y moneda, con su comisión."""
+	grupos = {}
+	for f in filas:
+		lugar = t.pais_de_factura(f.establecimiento_lista) or f.empresa
+		g = grupos.setdefault(
+			(lugar, f.moneda),
+			{"lugar": lugar, "moneda": f.moneda, "tiendas": set(), "facturado": 0.0, "cobrado": 0.0,
+			 "comision": 0.0, "comision_por_cobrar": 0.0, "facturas": []},
+		)
+		if f.establecimiento_lista:
+			g["tiendas"].add(f.establecimiento_lista)
+		g["facturado"] += f.monto
+		g["cobrado"] += f.monto - f.por_cobrar
+		g["comision"] += f.comision
+		g["comision_por_cobrar"] += f.comision_futura
+		g["facturas"].append(
+			{"name": f.name, "fecha": str(f.fecha), "cliente": f.cliente, "sales_person": f.sales_person,
+			 "monto": f.monto, "por_cobrar": f.por_cobrar, "tasa": f.tasa}
+		)
+	return [{**g, "tiendas": sorted(g["tiendas"])} for g in grupos.values()]
 
 
 def _suma(lista, campo="monto") -> float:
@@ -186,6 +223,7 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	tarjeta["avance"] = datos[0].get("avance") if len(datos) == 1 and empleado else None
 	tarjeta["puntualidad"] = datos[0].get("puntualidad") if len(datos) == 1 and empleado else None
 	tarjeta["meta_anual"] = datos[0].get("meta_anual") if len(datos) == 1 and empleado else None
+	tarjeta["otras_monedas"] = datos[0].get("otras_monedas") if len(datos) == 1 and empleado else None
 	if detalle:
 		tarjeta["documentos"] = _documentos(junta)
 	return tarjeta

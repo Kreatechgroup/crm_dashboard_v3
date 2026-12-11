@@ -348,7 +348,7 @@ class TableroRetail extends BaseRetail {
 						${q.oportunidad ? "" : `<span class="crm-ret-flag">${__("sin oportunidad")}</span>`}
 						${q.vence_manana ? `<span class="crm-ret-flag crm-ret-flag-ambar">${__("vence mañana")}</span>` : ""}
 						${this.individual() ? "" : `<span class="crm-ret-quien">${this.e(this.primer_nombre(q.asesor))}</span>`}</td>
-					<td><a class="crm-mono crm-ret-enlace" href="/app/quotation/${encodeURIComponent(q.name)}">${this.e(q.name)}</a></td>
+					<td><a class="crm-mono crm-ret-enlace" target="_blank" rel="noopener" href="/app/quotation/${encodeURIComponent(q.name)}">${this.e(q.name)}</a></td>
 					<td class="crm-der crm-num crm-nowrap">${this.e(this.dinero(q.monto))}</td>
 					<td class="crm-der crm-num">${this.e(q.dias)}</td>
 					<td class="crm-der"><button type="button" class="${q.semaforo.clave === "rojo" ? "crm-ret-boton-oscuro" : "crm-boton-blanco"} crm-ret-boton-fila"
@@ -422,7 +422,7 @@ class TableroRetail extends BaseRetail {
 				(x) => `
 			<div class="crm-ret-visita">
 				<div class="crm-ret-visita-dato"><span class="crm-ret-visita-txt">${this.e(x.comentario || __("Sin comentario"))}</span>
-					<span class="crm-sub"><a class="crm-mono crm-ret-enlace" href="/app/visit-log/${encodeURIComponent(x.name)}">${this.e(x.name)}</a>
+					<span class="crm-sub"><a class="crm-mono crm-ret-enlace" target="_blank" rel="noopener" href="/app/visit-log/${encodeURIComponent(x.name)}">${this.e(x.name)}</a>
 					· ${this.e(x.cuando)}${this.individual() ? "" : " · " + this.e(this.primer_nombre(x.asesor))}</span></div>
 				<button type="button" class="crm-boton-blanco crm-ret-boton-fila" data-accion="visita" data-name="${this.e(x.name)}">${__("Crear oportunidad")}</button>
 			</div>`
@@ -563,7 +563,7 @@ class TableroRetail extends BaseRetail {
 				<button type="button" class="crm-ret-contorno crm-ret-contorno-rojo" data-accion="abrir-perder">${__("Dar por perdida…")}</button>
 			</div>`;
 		const op = c.oportunidad
-			? `${__("Oportunidad")} <a class="crm-mono" href="/app/opportunity/${encodeURIComponent(c.oportunidad)}">${this.e(c.oportunidad)}</a>${c.etapa ? " · " + this.e(c.etapa) : ""}`
+			? `${__("Oportunidad")} <a class="crm-mono" target="_blank" rel="noopener" href="/app/opportunity/${encodeURIComponent(c.oportunidad)}">${this.e(c.oportunidad)}</a>${c.etapa ? " · " + this.e(c.etapa) : ""}`
 			: this.e(__("Sin oportunidad"));
 		return `
 			${this.html_cerrar()}
@@ -617,7 +617,7 @@ class TableroRetail extends BaseRetail {
 			<div class="crm-aviso-gris">${this.e(
 				__("Esta cotización no tiene oportunidad y no hay una visita pendiente que haya pedido cotización {0}. Crea la oportunidad en ERPNext.", [ventana]).replace(/\s+\./, ".")
 			)}</div>
-			<a class="crm-boton-blanco crm-boton-mediano crm-mt-8 crm-ret-boton-enlace" href="/app/quotation/${encodeURIComponent(c.name)}">${__("Abrir la cotización en ERPNext")}</a>`;
+			<a class="crm-boton-blanco crm-boton-mediano crm-mt-8 crm-ret-boton-enlace" target="_blank" rel="noopener" href="/app/quotation/${encodeURIComponent(c.name)}">${__("Abrir la cotización en ERPNext")}</a>`;
 	}
 
 	html_ganar() {
@@ -770,7 +770,7 @@ class TableroRetail extends BaseRetail {
 							.join(" · ");
 						return `
 						<div class="crm-item crm-ret-ciclo-fila">
-							<div class="crm-ret-ciclo-dato"><a class="crm-mono crm-ret-enlace" href="/app/quotation/${encodeURIComponent(q.name)}"><strong>${this.e(q.name)}</strong></a>
+							<div class="crm-ret-ciclo-dato"><a class="crm-mono crm-ret-enlace" target="_blank" rel="noopener" href="/app/quotation/${encodeURIComponent(q.name)}"><strong>${this.e(q.name)}</strong></a>
 								<span>${this.e(q.cliente)} · <strong>${this.e(this.dinero(q.monto))}</strong></span>
 								<span class="crm-sub">${this.e(detalle)}</span></div>
 							<div class="crm-acciones-fila">${botones}</div>

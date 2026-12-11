@@ -94,6 +94,11 @@ class ConfigTablero:
 	def establecimientos_de_facturas(self, establecimiento: str | None) -> tuple[str, ...]:
 		return next((lista for e, lista in self.facturas_de_tienda if e == establecimiento), ())
 
+	def pais_de_factura(self, establecimiento_lista: str | None) -> str:
+		"""País de una factura por su ``establecimiento_lista`` (según ``facturas_de_tienda``)."""
+		tienda = next((e for e, lista in self.facturas_de_tienda if establecimiento_lista in lista), None)
+		return self.pais_de_establecimiento(tienda) if tienda else ""
+
 	def es_sales_person_de_jefe(self, nombre: str | None) -> bool:
 		return bool(self.texto_sales_person_meta_tienda) and self.texto_sales_person_meta_tienda in (nombre or "")
 

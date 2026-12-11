@@ -374,6 +374,48 @@ class TestAlcanceRetail(FrappeTestCase):
 		self.assertEqual(m["hasta"], "2026-12-11")
 		self.assertEqual(vt.call_args.args[0], ("Abito", "Abito Fontabella"))
 
+	def test_ventas_de_otro_pais_se_agrupan_por_pais_y_no_suman_a_la_meta(self):
+		from crm_dashboard_v3.crm_tableros.common import consolidado
+
+		def fila(nombre, monto, por_cobrar, comision, futura, tienda="Abito Fontabella"):
+			return frappe._dict(
+				name=nombre, fecha=date(2026, 12, 8), cliente="Cliente", sales_person="Asesor Retail Andrea - UM",
+				monto=monto, por_cobrar=por_cobrar, tasa=1.25, comision=comision, comision_futura=futura,
+				moneda="GTQ", empresa="Umob S.A.", establecimiento_lista=tienda,
+			)
+
+		grupos = consolidado._otras_monedas(
+			[fila("SINV-1", 21921.43, 21921.43, 0, 274.02), fila("SINV-2", 302683.04, 302683.04, 0, 3783.54)], TABLERO
+		)
+		self.assertEqual(len(grupos), 1)
+		g = grupos[0]
+		self.assertEqual((g["lugar"], g["moneda"], g["tiendas"]), ("Guatemala", "GTQ", ["Abito Fontabella"]))
+		self.assertAlmostEqual(g["facturado"], 324604.47, 2)
+		self.assertAlmostEqual(g["cobrado"], 0, 2)
+		self.assertAlmostEqual(g["comision_por_cobrar"], 4057.56, 2)
+		self.assertEqual([f["name"] for f in g["facturas"]], ["SINV-1", "SINV-2"])
+		# Sin país conocido, se nombra por la empresa.
+		self.assertEqual(consolidado._otras_monedas([fila("SINV-3", 10, 0, 0.1, 0, tienda=None)], TABLERO)[0]["lugar"], "Umob S.A.")
+
+	def test_otras_monedas_solo_busca_en_empresas_de_otra_moneda(self):
+		empresas = [
+			frappe._dict(name="Umob S.A.", default_currency="GTQ"),
+			frappe._dict(name="Grupo Creative, S.A. / Panamá", default_currency="USD"),
+		]
+		with (
+			patch.object(ventas, "empresas_de_la_moneda", return_value=["Grupo Creative, S.A. / Panamá"]),
+			patch("frappe.get_all", return_value=empresas),
+			patch.object(ventas, "facturas_atribuidas", return_value=[]) as fa,
+		):
+			filas = ventas.ventas_en_otras_monedas({"SP": RETAIL}, "a@x", "Grupo Creative, S.A. / Panamá", date(2026, 12, 1), date(2026, 12, 31), RETAIL)
+		self.assertEqual(filas, [])
+		self.assertEqual(fa.call_args.args[-1], ["Umob S.A."])
+
+	def test_pais_de_factura(self):
+		self.assertEqual(TABLERO.pais_de_factura("Abito"), "Guatemala")
+		self.assertEqual(TABLERO.pais_de_factura("Grupo Creative"), "Panamá")
+		self.assertEqual(TABLERO.pais_de_factura("Otra"), "")
+
 
 class TestListaDeHoy(FrappeTestCase):
 	def _lista(self, cotizaciones, actividades=None):
