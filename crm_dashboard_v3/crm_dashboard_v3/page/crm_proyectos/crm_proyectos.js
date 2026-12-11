@@ -871,7 +871,7 @@ class TableroProyectos extends BaseProyectos {
 					: "";
 				return `
 					<div class="crm-item">
-						<a class="crm-item-boton" href="/app/quotation/${encodeURIComponent(v.name)}">
+						<a class="crm-item-boton" target="_blank" rel="noopener" href="/app/quotation/${encodeURIComponent(v.name)}">
 							<span><strong>${this.e(v.cliente)}</strong><span class="crm-item-sub">${this.e(partes.join(" · "))} · <span class="crm-mono">${this.e(
 					v.name
 				)}</span></span></span>
@@ -987,7 +987,7 @@ class TableroProyectos extends BaseProyectos {
 							? `<button type="button" class="crm-lista-fila" data-accion="abrir" data-name="${this.e(r.name)}" data-tab="${this.e(r.tab || "datos")}">
 									<span><strong>${this.e(r.cliente)}</strong><span class="crm-item-sub">${this.e(r.sub)}</span></span>
 									<span class="crm-lista-valor">${this.e(r.valor)}</span></button>`
-							: `<a class="crm-lista-fila" href="/app/${frappe.router.slug(r.doctype)}/${encodeURIComponent(r.name)}">
+							: `<a class="crm-lista-fila" target="_blank" rel="noopener" href="/app/${frappe.router.slug(r.doctype)}/${encodeURIComponent(r.name)}">
 									<span><strong>${this.e(r.cliente)}</strong><span class="crm-item-sub">${this.e(r.sub)}</span></span>
 									<span class="crm-lista-valor">${this.e(r.valor)}</span></a>`
 					)
@@ -1036,7 +1036,7 @@ class TableroProyectos extends BaseProyectos {
 			<div class="crm-mt-6"><span class="crm-chip-etapa crm-chip-etapa-${this.e(op.etapa.clave)}">${this.e(op.etapa.titulo)} · ${this.e(prob)}</span></div>
 			<div class="crm-op-nombre">${this.e(op.cliente)}</div>
 			<div class="crm-op-meta">
-				<a class="crm-mono" href="/app/opportunity/${encodeURIComponent(op.name)}">${this.e(op.name)}</a>
+				<a class="crm-mono" target="_blank" rel="noopener" href="/app/opportunity/${encodeURIComponent(op.name)}">${this.e(op.name)}</a>
 				${op.tipo_de_oportunidad ? " · " + this.e(op.tipo_de_oportunidad) : ""}
 				· ${op.dias === 0 ? __("movida hoy") : this.e(__("{0} sin moverse", [crm_tableros.plural(op.dias, __("día"), __("días"))]))}
 			</div>
@@ -1075,7 +1075,7 @@ class TableroProyectos extends BaseProyectos {
 						? cotizaciones
 								.map(
 									(q) =>
-										`<div class="crm-texto-chico"><a class="crm-mono" href="/app/quotation/${encodeURIComponent(q.name)}">${this.e(q.name)}</a> · ${this.e(
+										`<div class="crm-texto-chico"><a class="crm-mono" target="_blank" rel="noopener" href="/app/quotation/${encodeURIComponent(q.name)}">${this.e(q.name)}</a> · ${this.e(
 											this.dinero(q.monto)
 										)} · ${this.e(__("vigente hasta {0}", [this.fecha(q.valid_till)]))}</div>`
 								)

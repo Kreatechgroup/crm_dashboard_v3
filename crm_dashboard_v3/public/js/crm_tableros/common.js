@@ -751,7 +751,7 @@ crm_tableros.VistasDelMes = (Base) =>
 											.map(
 												(f) => `
 							<tr>
-								<td class="crm-izq"><a class="crm-mono" href="/app/sales-invoice/${encodeURIComponent(f.factura)}"><strong>${this.e(f.factura)}</strong></a>
+								<td class="crm-izq"><a class="crm-mono" target="_blank" rel="noopener" href="/app/sales-invoice/${encodeURIComponent(f.factura)}"><strong>${this.e(f.factura)}</strong></a>
 									<span class="crm-formula">${this.e(this.fecha(f.fecha))}${f.nota_de_credito ? " · " + __("nota de crédito") : ""}${f.propia ? " · " + __("sin orden") : ""}</span>
 								${f.cuenta_meta ? "" : `<span class="crm-formula crm-cons-otra">${__("No suma a la meta (marcada en la factura)")}</span>`}</td>
 								${con_asesor ? `<td class="crm-izq">${this.e(f.asesor)}</td>` : ""}
@@ -855,7 +855,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			const del_modelo = (lista) => (det.modelo === c.total ? lista : lista.filter((x) => x.modelo === det.modelo));
 			const ruta = { op: "opportunity", qt: "quotation", so: "sales-order", inv: "sales-invoice" };
 			const chip = (nombre, tipo) =>
-				nombre ? `<a class="crm-doc crm-doc-${tipo}" href="/app/${ruta[tipo]}/${encodeURIComponent(nombre)}">${this.e(nombre)}</a>` : "";
+				nombre ? `<a class="crm-doc crm-doc-${tipo}" target="_blank" rel="noopener" href="/app/${ruta[tipo]}/${encodeURIComponent(nombre)}">${this.e(nombre)}</a>` : "";
 			const estados_cot = { Open: __("Abierta"), Expired: __("Vencida"), Ordered: __("Con orden de venta"), "Partially Ordered": __("Con orden parcial"), Lost: __("Perdida") };
 			const tipo_doc = { facturas: "inv", otras: "inv", ordenes: "so", cotizado: "qt", vigentes: "qt" }[det.tipo];
 			const fila = (x) => {
