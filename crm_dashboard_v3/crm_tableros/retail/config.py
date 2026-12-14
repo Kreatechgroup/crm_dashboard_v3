@@ -133,7 +133,11 @@ TABLERO = ConfigTablero(
 		(ABITO_PA, "Abito Panamá · Dream Plaza", "Panamá"),
 	),
 	pedir_establecimiento=True,
-	jefes_de_tienda_ven_todas=True,
+	# El jefe de showroom de Guatemala ve también Panamá (sin la tarjeta de la jefa de Panamá);
+	# la de Panamá ve solo su tienda.
+	tiendas_cuyo_jefe_ve_todas=(ABITO_GT,),
+	# La jefa de Plus ve Abito Guatemala completa.
+	roles_jefe_de_tiendas=(("Jefe de Plus", (ABITO_GT,)),),
 	# Meta anual del jefe de showroom contra las ventas de toda la tienda (consulta de metas
 	# de soporte): Abito GT suma las facturas de «Abito» (Grupo Creative S.A.) y de «Abito
 	# Fontabella» (Umob); Abito PA, las de «Grupo Creative».

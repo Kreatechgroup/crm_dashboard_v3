@@ -48,7 +48,7 @@ def get_tablero(mes: str | None = None, asesor: str | None = None, establecimien
 	campo_tipo = frappe.get_meta("Opportunity").get_field("tipo_de_oportunidad")
 	return {
 		**a.base,
-		**dia.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda),
+		**dia.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda, a.ocultos),
 		# Opciones de los paneles: motivos de pérdida válidos y tipos de oportunidad.
 		"motivos": acciones.motivos_de_perdida_cotizacion(TABLERO.etapas),
 		"tipos_oportunidad": [o for o in (campo_tipo.options or "").split("\n") if o] if campo_tipo else [],
@@ -60,7 +60,7 @@ def get_consolidado(mes: str | None = None, asesor: str | None = None, estableci
 	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
 	if a.sin_datos:
 		return a.base
-	return {**a.base, **consolidado.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda)}
+	return {**a.base, **consolidado.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda, a.ocultos)}
 
 
 @frappe.whitelist()
@@ -68,7 +68,7 @@ def get_historico(mes: str | None = None, asesor: str | None = None, establecimi
 	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
 	if a.sin_datos:
 		return a.base
-	return {**a.base, **historico.construir(a.tablero, a.ctx, a.seleccion)}
+	return {**a.base, **historico.construir(a.tablero, a.ctx, a.seleccion, a.ocultos)}
 
 
 @frappe.whitelist()

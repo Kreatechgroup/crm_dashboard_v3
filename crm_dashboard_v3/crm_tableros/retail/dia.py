@@ -372,7 +372,9 @@ def _nombres_por_usuario(asesores: list) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
-def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
+def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) -> dict:
+	"""``ocultos``: jefes de la tienda que el jefe que mira no ve (``Alcance.ocultos``); sus
+	ventas suman al facturado de la tienda, sin sus facturas ni su detalle."""
 	cfg = t.etapas
 	hoy = ctx.hoy
 	usuarios = _usuarios(asesores)
@@ -402,6 +404,8 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 
 	# Indicadores del alcance (un asesor o toda la tienda).
 	facturado = sum(d["facturado"] for d in por_asesor.values())
+	if vista_tienda:
+		facturado += sum(_facturado_meta(a, t, ctx) for a in ocultos)
 	if vista_tienda:
 		meta_tienda = metas.meta_de_tienda(t, ctx.establecimiento, ctx.desde, ctx.hasta, ctx.company)
 		meta = sum(meta_tienda.values()) if meta_tienda is not None else sum(d["meta"] for d in por_asesor.values())
@@ -491,6 +495,16 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 		"resumen": resumen,
 		"vista_tienda": vista_tienda,
 	}
+
+
+def _facturado_meta(a, t, ctx) -> float:
+	return sum(
+		f.monto
+		for f in ventas.facturas_atribuidas(
+			a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
+		)
+		if f.cuenta_meta
+	)
 
 
 def detalle_ciclo(t, ctx, asesores: list, tipo: str) -> list:

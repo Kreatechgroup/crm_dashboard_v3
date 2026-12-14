@@ -58,9 +58,14 @@ class ConfigTablero:
 	nombres_establecimiento: tuple[tuple[str, str, str], ...] = ()
 	# El jefe global elige el establecimiento antes de ver datos (no se toma uno por defecto).
 	pedir_establecimiento: bool = False
-	# Los jefes de tienda con Sales Person de jefe (``texto_sales_person_meta_tienda``) ven
-	# todas las tiendas y eligen, como el jefe global (CRM Retail: Andrea y Douglas).
-	jefes_de_tienda_ven_todas: bool = False
+	# El jefe de estas tiendas (Sales Person de jefe, ``texto_sales_person_meta_tienda``) ve
+	# todas las tiendas y elige, como el jefe global (CRM Retail: el de Abito Guatemala). En una
+	# tienda que no es la suya no ve a los jefes de esa tienda (ver ``Alcance.ocultos``).
+	tiendas_cuyo_jefe_ve_todas: tuple[str, ...] = ()
+	# Roles de otros tableros que ven tiendas de este como jefe: rol -> establecimientos
+	# (p. ej. «Jefe de Plus» ve Abito Guatemala en CRM Retail). No los hace jefes en las listas
+	# de asesores de la tienda.
+	roles_jefe_de_tiendas: tuple[tuple[str, tuple[str, ...]], ...] = ()
 	# Meta anual de la tienda en la tarjeta del jefe de tienda: establecimiento -> valores de
 	# Sales Invoice.establecimiento_lista cuyas ventas se comparan con ella. Vacío = no se muestra.
 	facturas_de_tienda: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -80,6 +85,13 @@ class ConfigTablero:
 
 	def incluye(self, sales_model: str | None, establecimiento: str | None) -> bool:
 		return sales_model in self.sales_models and establecimiento in self.establecimientos
+
+	@property
+	def todos_los_roles_jefe(self) -> tuple[str, ...]:
+		return tuple(dict.fromkeys([*self.roles_jefe, *(r for r, _e in self.roles_jefe_de_tiendas)]))
+
+	def tiendas_por_rol(self, roles) -> list[str]:
+		return [e for r, lista in self.roles_jefe_de_tiendas if r in roles for e in lista]
 
 	@property
 	def jefes_globales(self) -> tuple[str, ...]:

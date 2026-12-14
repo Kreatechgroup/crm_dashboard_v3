@@ -30,6 +30,7 @@ from crm_dashboard_v3.crm_tableros.retail.config import ABITO_GT, ABITO_PA, RETA
 
 SP_ASESORA = "Asesor Retail Prueba - UM"
 SP_JEFE_PA = "Jefe de Showroom PA Prueba"
+SP_JEFE_GT = "Jefe de Showroom Comercial Prueba - UM"
 MARIELOS_SP = "Asesor Retail María Moreira - UM"
 MARIELOS = "mmoreira@abitolatam.com"
 
@@ -126,31 +127,81 @@ class TestAlcanceRetail(FrappeTestCase):
 		):
 			return contexto.obtener(TABLERO, usuario="jefa@prueba.test")
 
-	def test_jefe_de_showroom_elige_el_pais_como_el_gerente(self):
-		# Andrea y Douglas (Sales Person «Jefe de Showroom …»): ven las dos tiendas y eligen.
+	def test_jefe_de_showroom_de_guatemala_elige_el_pais_y_la_de_panama_no(self):
+		# Douglas (jefe de showroom de Abito GT) ve las dos tiendas y elige.
+		ctx = self._jefe(["Jefe de Abito"], [frappe._dict(name=SP_JEFE_GT, company="Umob S.A.", establecimiento=ABITO_GT)])
+		self.assertTrue(ctx.es_jefe)
+		self.assertEqual(set(ctx.establecimientos), {ABITO_PA, ABITO_GT})
+		self.assertTrue(ctx.pedir_establecimiento)
+		self.assertEqual(ctx.tiendas_propias, [ABITO_GT])
+		# Andrea (jefa de Panamá, con Sales Person de asesora en GT): solo Panamá, sin elegir.
 		sps = [
 			frappe._dict(name="Asesor Retail Prueba - UM", company="Umob S.A.", establecimiento=ABITO_GT),
 			frappe._dict(name=SP_JEFE_PA, company="Grupo Creative, S.A. / Panamá", establecimiento=ABITO_PA),
 		]
 		ctx = self._jefe(["Jefe de Abito"], sps)
-		self.assertTrue(ctx.es_jefe)
-		self.assertEqual(set(ctx.establecimientos), {ABITO_PA, ABITO_GT})
-		self.assertTrue(ctx.pedir_establecimiento)
+		self.assertEqual(ctx.establecimientos, [ABITO_PA])
+		self.assertFalse(ctx.pedir_establecimiento)
 
 	def test_jefe_de_showroom_entra_a_la_tienda_que_elige(self):
-		sps = [frappe._dict(name=SP_JEFE_PA, company="Grupo Creative, S.A. / Panamá", establecimiento=ABITO_PA)]
-		empleados = [frappe._dict(name="EMP-J", employee_name="Jefa", status="Active", designation="Jefe de Showroom Comercial")]
+		sps = [frappe._dict(name=SP_JEFE_GT, company="Umob S.A.", establecimiento=ABITO_GT)]
+		empleados = [frappe._dict(name="EMP-J", employee_name="Jefe", status="Active", designation="Jefe de Showroom Comercial")]
 		with (
 			patch.object(contexto, "_empleados_del_usuario", return_value=empleados),
 			patch.object(contexto, "_sales_persons_del_usuario", return_value=sps),
 			patch.object(contexto, "establecimientos_con_asesores", return_value=[ABITO_PA, ABITO_GT]),
 			patch("frappe.get_roles", return_value=["Jefe de Abito"]),
-			patch("frappe.db.get_value", return_value="Umob S.A."),
-			patch("frappe.get_cached_value", return_value="GTQ"),
+			patch("frappe.db.get_value", return_value="Grupo Creative, S.A. / Panamá"),
+			patch("frappe.get_cached_value", return_value="USD"),
 		):
-			ctx = contexto.obtener(TABLERO, establecimiento=ABITO_GT, usuario="jefa@prueba.test")
+			ctx = contexto.obtener(TABLERO, establecimiento=ABITO_PA, usuario="jefe@prueba.test")
 		self.assertFalse(ctx.pedir_establecimiento)
-		self.assertEqual(ctx.establecimiento, ABITO_GT)
+		self.assertEqual(ctx.establecimiento, ABITO_PA)
+
+	def test_jefe_de_plus_ve_solo_abito_guatemala(self):
+		# Aura (rol «Jefe de Plus», sin Sales Person en Abito): Abito GT completa, no Panamá.
+		ctx = self._jefe(["Jefe de Plus", "Asesor de ventas retail"], [])
+		self.assertTrue(ctx.es_jefe)
+		self.assertEqual(ctx.establecimientos, [ABITO_GT])
+		self.assertEqual(ctx.tiendas_propias, [ABITO_GT])
+		self.assertFalse(ctx.pedir_establecimiento)
+
+	def _alcance_de_tienda(self, ctx, asesor=None):
+		douglas = contexto.Asesor("EMP-D", "Douglas", "d@x", {SP_JEFE_GT: RETAIL}, ventas_propias=True)
+		andrea = contexto.Asesor("EMP-A", "Andrea", "a@x", {SP_JEFE_PA: RETAIL}, ventas_propias=True)
+		asesora = contexto.Asesor("EMP-X", "Asesora", "x@x", {SP_ASESORA: RETAIL})
+		with (
+			patch.object(contexto, "obtener", return_value=ctx),
+			patch.object(contexto, "asesores_de_tienda", return_value=[andrea, asesora] if ctx.establecimiento == ABITO_PA else [douglas, asesora]),
+		):
+			return alcance.obtener(TABLERO, asesor=asesor)
+
+	def test_jefe_en_otra_tienda_no_ve_al_jefe_de_esa_tienda(self):
+		ctx = _ctx(es_jefe=True)
+		ctx.establecimiento, ctx.tiendas_propias = ABITO_PA, [ABITO_GT]
+		a = self._alcance_de_tienda(ctx)
+		self.assertEqual([x["nombre"] for x in a.base["asesores"]], ["Asesora"])
+		self.assertEqual([x.nombre for x in a.seleccion], ["Asesora"])
+		# Sus ventas siguen en la tienda.
+		self.assertEqual([x.nombre for x in a.ocultos], ["Andrea"])
+		with self.assertRaises(frappe.ValidationError):
+			self._alcance_de_tienda(ctx, asesor="EMP-A")
+		# En su propia tienda sí ve al jefe; el gerente ve a todos.
+		ctx.establecimiento = ABITO_GT
+		self.assertEqual(len(self._alcance_de_tienda(ctx).base["asesores"]), 2)
+		ctx.establecimiento, ctx.es_jefe_global = ABITO_PA, True
+		self.assertEqual(self._alcance_de_tienda(ctx).ocultos, [])
+
+	def test_la_tienda_suma_al_jefe_oculto_sin_mostrar_sus_documentos(self):
+		from crm_dashboard_v3.crm_tableros.common import consolidado
+
+		visible = {"columnas": {"Retail": {"facturas": ["SINV-X"], "otras": {"monto": 0, "nombres": []}, "ordenes": {"monto": 10, "nombres": ["SO-X"]}}}, "comision": {"total": 1}, "documentos": ["x"]}
+		tienda = {"columnas": {"Retail": {"facturado": 30, "facturas": ["SINV-A", "SINV-X"], "otras": {"monto": 0, "nombres": []}, "ordenes": {"monto": 30, "nombres": ["SO-A", "SO-X"]}}}, "comision": {"total": 3}, "documentos": ["a", "x"]}
+		consolidado._sin_detalle_de_ocultos(tienda, visible)
+		col = tienda["columnas"]["Retail"]
+		self.assertEqual((col["facturado"], col["ordenes"]["monto"]), (30, 30))
+		self.assertEqual((col["facturas"], col["ordenes"]["nombres"]), (["SINV-X"], ["SO-X"]))
+		self.assertEqual((tienda["comision"], tienda["documentos"]), ({"total": 1}, ["x"]))
 
 	def test_jefe_de_abito_sin_sales_person_de_jefe_ve_solo_su_tienda(self):
 		# Rol «Jefe de Abito» sin Sales Person «Jefe de Showroom …»: solo sus tiendas, sin elegir.
