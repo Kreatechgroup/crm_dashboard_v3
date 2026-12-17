@@ -66,9 +66,16 @@ class ConfigTablero:
 	# (p. ej. «Jefe de Plus» ve Abito Guatemala en CRM Retail). No los hace jefes en las listas
 	# de asesores de la tienda.
 	roles_jefe_de_tiendas: tuple[tuple[str, tuple[str, ...]], ...] = ()
-	# Meta anual de la tienda en la tarjeta del jefe de tienda: establecimiento -> valores de
-	# Sales Invoice.establecimiento_lista cuyas ventas se comparan con ella. Vacío = no se muestra.
+	# Facturas de cada tienda: establecimiento -> valores de Sales Invoice.establecimiento_lista
+	# (empresa y marca) cuyas ventas son de esa tienda, las venda quien las venda. Cuentan para
+	# la meta del mes y la meta anual de la tienda y para la meta de sus asesores; las que un
+	# asesor vende en otra tienda se le comisionan, pero cuentan para la meta de esa otra tienda.
+	# Vacío = sin filtro por tienda (y sin meta anual).
 	facturas_de_tienda: tuple[tuple[str, tuple[str, ...]], ...] = ()
+	# Más valores de establecimiento_lista que cuentan para la meta (de los asesores y de la
+	# tienda) solo cuando la venta es de un asesor de la tienda (p. ej. Plus: «Creative
+	# Mobiliario», donde también facturan otras áreas de Grupo Creative).
+	facturas_de_asesores: tuple[tuple[str, tuple[str, ...]], ...] = ()
 	# Solo cuentan como asesores los empleados cuyo puesto (Employee.designation) empieza
 	# con alguno de estos textos. Vacío = cualquier puesto. Los jefes globales no se filtran.
 	puestos_asesor: tuple[str, ...] = ()
@@ -105,6 +112,15 @@ class ConfigTablero:
 
 	def establecimientos_de_facturas(self, establecimiento: str | None) -> tuple[str, ...]:
 		return next((lista for e, lista in self.facturas_de_tienda if e == establecimiento), ())
+
+	def establecimientos_de_asesores(self, establecimiento: str | None) -> tuple[str, ...]:
+		return next((lista for e, lista in self.facturas_de_asesores if e == establecimiento), ())
+
+	def tiendas_de_meta(self, establecimiento: str | None) -> tuple[str, ...] | None:
+		"""Valores de establecimiento_lista que cuentan para la meta de un asesor de la tienda;
+		None si el tablero no filtra por tienda."""
+		lista = self.establecimientos_de_facturas(establecimiento) + self.establecimientos_de_asesores(establecimiento)
+		return lista or None
 
 	def pais_de_factura(self, establecimiento_lista: str | None) -> str:
 		"""País de una factura por su ``establecimiento_lista`` (según ``facturas_de_tienda``)."""

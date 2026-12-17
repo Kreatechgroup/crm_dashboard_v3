@@ -184,6 +184,13 @@ crm_tableros.TableroBase = class TableroBase {
 		return String(Math.round(n));
 	}
 
+	// Por qué una factura no suma a la meta (``no_cuenta_por`` de common/ventas.py).
+	no_cuenta_texto(f) {
+		return f.no_cuenta_por === "otra_tienda"
+			? __("No suma a esta meta: vendida en {0} (cuenta para la meta de esa tienda)", [f.tienda || __("otra tienda")])
+			: __("No suma a la meta (marcada en la factura)");
+	}
+
 	// "16 oct" (con año si no es el actual).
 	fecha(valor) {
 		if (!valor) return "";
@@ -588,7 +595,7 @@ crm_tableros.VistasDelMes = (Base) =>
 						"Toda la tienda suma a todos los asesores: toca un monto subrayado para ver sus documentos (cada uno dice de qué asesor es). Debajo, el resumen de cada asesor; «Ver como lo ve…» abre su consolidado tal como lo ve el asesor. Montos sin IVA."
 				  )
 				: __(
-						"Toca un monto subrayado para ver sus documentos vinculados. Facturado = facturas del mes atribuidas por la tabla Comisiones Asesor de su orden de venta (o creadas por el asesor sin orden), no por el Sales Team. Montos sin IVA."
+						"Toca un monto subrayado para ver sus documentos vinculados. Facturado = facturas del mes de su tienda (empresa y marca) atribuidas por la tabla Comisiones Asesor de su orden de venta (o creadas por el asesor sin orden), no por el Sales Team. En la tienda, todas sus facturas, las venda quien las venda. Lo que un asesor vende en otra tienda se le comisiona, pero cuenta para la meta de esa tienda. Montos sin IVA."
 				  );
 			return `
 				<div class="crm-cons-cab">
@@ -656,7 +663,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			...(claves.some((k) => t.columnas[k].otras.nombres.length)
 				? [
 						[
-							__("No suman a la meta (marcadas en la factura)"),
+							__("No suman a la meta (otra tienda o marcadas)"),
 							(k, x) => celda(k, "otras", this.dinero(x.otras.monto), crm_tableros.plural(x.otras.nombres.length, __("factura"), __("facturas")), "Sales Invoice"),
 						],
 				  ]
@@ -753,7 +760,7 @@ crm_tableros.VistasDelMes = (Base) =>
 							<tr>
 								<td class="crm-izq"><a class="crm-mono" target="_blank" rel="noopener" href="/app/sales-invoice/${encodeURIComponent(f.factura)}"><strong>${this.e(f.factura)}</strong></a>
 									<span class="crm-formula">${this.e(this.fecha(f.fecha))}${f.nota_de_credito ? " · " + __("nota de crédito") : ""}${f.propia ? " · " + __("sin orden") : ""}</span>
-								${f.cuenta_meta ? "" : `<span class="crm-formula crm-cons-otra">${__("No suma a la meta (marcada en la factura)")}</span>`}</td>
+								${f.cuenta_meta ? "" : `<span class="crm-formula crm-cons-otra">${this.e(this.no_cuenta_texto(f))}</span>`}</td>
 								${con_asesor ? `<td class="crm-izq">${this.e(f.asesor)}</td>` : ""}
 								<td class="crm-izq">${this.e(f.cliente)}</td>
 								<td>${this.e(this.dinero(f.neto))}</td><td>${this.e(this.dinero(f.gran_total))}</td><td>${this.e(this.dinero(f.saldo))}</td>
@@ -846,8 +853,8 @@ crm_tableros.VistasDelMes = (Base) =>
 			};
 			const titulos = { facturas: __("Facturas"), otras: __("No suman a la meta"), ordenes: __("Órdenes de venta"), cotizado: __("Cotizaciones del mes"), vigentes: __("Cotizaciones vigentes") };
 			const ayudas = {
-				facturas: __("Facturas del mes atribuidas al asesor por la tabla Comisiones Asesor de su orden de venta (con su % de distribución), más las que creó el asesor sin orden de venta, también en otras empresas (p. ej. Grupo Creative). Son las que cuentan para la meta."),
-				otras: __("Facturas del mes con la casilla «No suma a la meta» marcada. Se comisionan y se muestran para revisarlas, pero no cuentan para la meta."),
+				facturas: __("Facturas del mes de la tienda (empresa y marca) atribuidas al asesor por la tabla Comisiones Asesor de su orden de venta (con su % de distribución), más las que creó sin orden de venta. En la tienda, todas sus facturas, las venda quien las venda. Son las que cuentan para la meta."),
+				otras: __("Facturas del mes vendidas en otra tienda (cuentan para la meta de esa tienda) o con la casilla «No suma a la meta» marcada. Se comisionan, pero no cuentan para esta meta."),
 				ordenes: __("Órdenes de venta del mes separadas por su modelo de venta. Una orden cuenta para la meta cuando se factura."),
 				cotizado: __("Cotizaciones enviadas en el mes, con su estado actual y la oportunidad de la que vienen."),
 				vigentes: __("Cotizaciones abiertas y vigentes hoy: lo que todavía puede convertirse en orden."),
@@ -865,7 +872,7 @@ crm_tableros.VistasDelMes = (Base) =>
 				let nota = "";
 				if (det.tipo === "facturas" || det.tipo === "otras") {
 					enlaces = chip(x.oportunidad, "op") + chip(x.cotizacion, "qt") + chip(x.orden, "so");
-					estado = x.cuenta_meta ? __("Cuenta para la meta") : __("No cuenta para la meta");
+					estado = x.cuenta_meta ? __("Cuenta para la meta") : this.no_cuenta_texto(x);
 					tono = x.cuenta_meta ? "verde" : "gris";
 					nota = x.propia
 						? __("Sin orden de venta: la creó el asesor")

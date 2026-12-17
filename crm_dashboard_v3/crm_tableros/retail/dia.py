@@ -13,7 +13,8 @@ no vería las del usuario puesto en su Sales Person. Ese filtro es el que limita
 
 El facturado usa la misma regla que CRM Proyectos y el Consolidado Ventas Retail:
 facturas del mes por la tabla Comisiones Asesor de su orden (× distribución) más las
-que el asesor creó sin orden.
+que el asesor creó sin orden. Para la meta solo cuentan las de su tienda (empresa y marca);
+la tienda suma todas sus facturas, también las que vende un asesor de otra tienda.
 """
 
 from collections import defaultdict
@@ -381,15 +382,12 @@ def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) ->
 	nombre_de = _nombres_por_usuario(asesores)
 
 	por_asesor = {}
+	filas_asesores = []
 	for a in asesores:
-		# Para la meta no cuentan las facturas marcadas «No suma a la meta».
-		facturas = [
-			f
-			for f in ventas.facturas_atribuidas(
-				a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
-			)
-			if f.cuenta_meta
-		]
+		# Para la meta no cuentan las facturas marcadas «No suma a la meta» ni las de otra tienda.
+		filas = _filas(a, t, ctx)
+		filas_asesores.extend(filas)
+		facturas = [f for f in filas if f.cuenta_meta]
 		meta = sum(metas.meta_por_modelo(a.sales_persons_de_meta, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company).values())
 		por_asesor[a.usuario] = {"facturado": sum(f.monto for f in facturas), "facturas": sorted({f.name for f in facturas}), "meta": meta}
 
@@ -404,9 +402,15 @@ def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) ->
 
 	# Indicadores del alcance (un asesor o toda la tienda).
 	facturado = sum(d["facturado"] for d in por_asesor.values())
+	nombres_facturado = sorted({n for d in por_asesor.values() for n in d["facturas"]})
 	if vista_tienda:
-		facturado += sum(_facturado_meta(a, t, ctx) for a in ocultos)
-	if vista_tienda:
+		# La tienda: todas sus facturas, las venda quien las venda (también un asesor de otra
+		# tienda). De los jefes que no se ven suman los montos, no sus documentos.
+		de_ocultos = [f for a in ocultos for f in _filas(a, t, ctx)]
+		de_tienda = ventas.facturas_de_la_tienda(t, ctx.establecimiento, filas_asesores + de_ocultos, ctx.desde, ctx.hasta)
+		facturado = sum(f.monto for f in de_tienda)
+		sps_ocultos = {sp for a in ocultos for sp in a.sales_persons_de_ventas}
+		nombres_facturado = sorted({f.name for f in de_tienda if f.sales_person not in sps_ocultos})
 		meta_tienda = metas.meta_de_tienda(t, ctx.establecimiento, ctx.desde, ctx.hasta, ctx.company)
 		meta = sum(meta_tienda.values()) if meta_tienda is not None else sum(d["meta"] for d in por_asesor.values())
 		ventas_propias = False
@@ -474,7 +478,7 @@ def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) ->
 			"dias_mes": (ctx.hasta - ctx.desde).days + 1,
 			# Registros que forman cada número (cada número abre su lista en ERPNext).
 			"nombres": {
-				"facturado": sorted({n for d in por_asesor.values() for n in d["facturas"]}),
+				"facturado": nombres_facturado,
 				"visitas": [v.name for v in visitas],
 				"cotizaron": [v.name for v in visitas if v.pidio_cotizacion == SI],
 				"compraron": [v.name for v in visitas if v.cliente_compro == SI],
@@ -497,13 +501,16 @@ def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) ->
 	}
 
 
-def _facturado_meta(a, t, ctx) -> float:
-	return sum(
-		f.monto
-		for f in ventas.facturas_atribuidas(
-			a.sales_persons_de_ventas, a.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
-		)
-		if f.cuenta_meta
+def _filas(a, t, ctx) -> list:
+	"""Facturas del mes atribuidas al asesor; ``cuenta_meta`` según la tienda que se ve."""
+	return ventas.facturas_atribuidas(
+		a.sales_persons_de_ventas,
+		a.usuario,
+		ctx.company,
+		ctx.desde,
+		ctx.hasta,
+		t.modelo_por_defecto,
+		tiendas_meta=t.tiendas_de_meta(ctx.establecimiento),
 	)
 
 

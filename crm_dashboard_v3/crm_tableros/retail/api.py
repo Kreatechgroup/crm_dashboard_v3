@@ -68,7 +68,7 @@ def get_historico(mes: str | None = None, asesor: str | None = None, establecimi
 	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
 	if a.sin_datos:
 		return a.base
-	return {**a.base, **historico.construir(a.tablero, a.ctx, a.seleccion, a.ocultos)}
+	return {**a.base, **historico.construir(a.tablero, a.ctx, a.seleccion, a.ocultos, vista_tienda=a.vista_tienda)}
 
 
 @frappe.whitelist()
