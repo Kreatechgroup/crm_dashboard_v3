@@ -42,9 +42,19 @@ def construir(t, ctx, asesores: list, con_resumen: bool = False) -> dict:
 	grupo = _agrupar(ops, cer, vencidas)
 	ventas_por_asesor = {a.usuario: meta_y_facturado(a, t, ctx) for a in asesores}
 	avance = {usuario: avance_de_metas(v) for usuario, v in ventas_por_asesor.items()}
+	# Vista de tienda: lo facturado es el de toda la tienda (también lo que vende en Plus un
+	# asesor de otra tienda); en la de un asesor, lo que cuenta para su meta.
+	de_tienda = None
+	if con_resumen:
+		de_tienda = ventas.facturas_de_la_tienda(
+			t, ctx.establecimiento, [f for v in ventas_por_asesor.values() for f in v["filas"]], ctx.desde, ctx.hasta
+		)
+		nombre_de_sp = {sp: a.nombre for a in asesores for sp in a.sales_persons_de_ventas}
+		for f in de_tienda:
+			f.asesor_nombre = nombre_de_sp.get(f.sales_person) or (_("Otra tienda") if f.sales_person else _("Sin asesor"))
 
 	resultado = {
-		"kpis": _indicadores(grupo, ventas_por_asesor.values(), ctx),
+		"kpis": _indicadores(grupo, ventas_por_asesor.values(), ctx, de_tienda),
 		"columnas": [
 			{
 				"clave": e.clave,
@@ -77,7 +87,7 @@ def construir(t, ctx, asesores: list, con_resumen: bool = False) -> dict:
 		"resumen": None,
 	}
 	if con_resumen:
-		resultado["resumen"] = _resumen(asesores, ops, vencidas, ventas_por_asesor, ctx, cfg)
+		resultado["resumen"] = _resumen(asesores, ops, vencidas, ventas_por_asesor, ctx, cfg, de_tienda)
 	return resultado
 
 
@@ -92,7 +102,13 @@ def meta_y_facturado(asesor, t, ctx) -> dict:
 	"""Meta y facturado del mes del asesor: Σ de todos sus Sales Person, y separado por modelo."""
 	meta = metas.meta_por_modelo(asesor.sales_persons, t.tipo_meta, ctx.desde, ctx.hasta, ctx.company)
 	fact = ventas.facturado(
-		asesor.sales_persons_de_ventas, asesor.usuario, ctx.company, ctx.desde, ctx.hasta, t.modelo_por_defecto
+		asesor.sales_persons_de_ventas,
+		asesor.usuario,
+		ctx.company,
+		ctx.desde,
+		ctx.hasta,
+		t.modelo_por_defecto,
+		tiendas_meta=t.tiendas_de_meta(ctx.establecimiento),
 	)
 	return {
 		"asesor": asesor.nombre,
@@ -181,17 +197,22 @@ def _en_pronostico(o) -> bool:
 	return o.etapa.activa and o.etapa.cuenta_pronostico and o.etapa.probabilidad is not None
 
 
-def _indicadores(grupo, ventas_asesores, ctx) -> dict:
+def _indicadores(grupo, ventas_asesores, ctx, de_tienda: list | None = None) -> dict:
+	"""``de_tienda``: facturas de toda la tienda (vista de tienda); None = las de los asesores."""
 	ventas_asesores = list(ventas_asesores)
 	meta = sum(v["meta"] for v in ventas_asesores)
-	facturado = sum(v["facturado"] for v in ventas_asesores)
-	facturas = sorted({f for v in ventas_asesores for f in v["facturas"]})
+	if de_tienda is None:
+		facturas_meta = [(f, v.get("asesor", "")) for v in ventas_asesores for f in v["filas"]]
+	else:
+		facturas_meta = [(f, f.asesor_nombre) for f in de_tienda]
+	facturado = sum(f.monto for f, _a in facturas_meta)
+	facturas = sorted({f.name for f, _a in facturas_meta})
 	por_modelo = {}
 	for v in ventas_asesores:
 		for modelo, monto in v["meta_por_modelo"].items():
 			por_modelo.setdefault(modelo, {"meta": 0, "facturado": 0})["meta"] += monto
-		for f in v["filas"]:
-			por_modelo.setdefault(f.modelo, {"meta": 0, "facturado": 0})["facturado"] += f.monto
+	for f, _a in facturas_meta:
+		por_modelo.setdefault(f.modelo, {"meta": 0, "facturado": 0})["facturado"] += f.monto
 
 	en_pronostico = [o for o in grupo["activas"] if _en_pronostico(o)]
 	del_mes = [o for o in en_pronostico if o.fecha_cierre and ctx.desde <= o.fecha_cierre <= ctx.hasta]
@@ -209,10 +230,9 @@ def _indicadores(grupo, ventas_asesores, ctx) -> dict:
 			"distribucion": f.distribucion,
 			"propia": f.propia,
 			"nota_de_credito": f.nota_de_credito,
-			"asesor": v.get("asesor", ""),
+			"asesor": asesor,
 		}
-		for v in ventas_asesores
-		for f in v["filas"]
+		for f, asesor in facturas_meta
 	]
 	return {
 		"meta": {
@@ -398,18 +418,18 @@ def _vencida(v, nombre_de, mostrar_asesor: bool, ctx) -> dict:
 	}
 
 
-def _resumen(asesores, ops, vencidas, ventas_por_asesor, ctx, cfg) -> dict:
+def _resumen(asesores, ops, vencidas, ventas_por_asesor, ctx, cfg, de_tienda=None) -> dict:
 	filas = []
 	for a in asesores:
 		propias = [o for o in ops if o.asesor_usuario == a.usuario]
 		grupo = _agrupar(propias, [], [v for v in vencidas if v.asesor_usuario == a.usuario])
 		filas.append(_fila_resumen(a.empleado, a.nombre, grupo, [ventas_por_asesor[a.usuario]], ctx, cfg))
-	total = _fila_resumen(None, _("Tienda"), _agrupar(ops, [], vencidas), list(ventas_por_asesor.values()), ctx, cfg)
+	total = _fila_resumen(None, _("Tienda"), _agrupar(ops, [], vencidas), list(ventas_por_asesor.values()), ctx, cfg, de_tienda)
 	return {"filas": filas, "total": total}
 
 
-def _fila_resumen(empleado, nombre, grupo, ventas_asesores, ctx, cfg) -> dict:
-	kpis = _indicadores(grupo, ventas_asesores, ctx)
+def _fila_resumen(empleado, nombre, grupo, ventas_asesores, ctx, cfg, de_tienda=None) -> dict:
+	kpis = _indicadores(grupo, ventas_asesores, ctx, de_tienda)
 	activas = grupo["activas"]
 	sin_mover = [o for o in activas if o.dias > cfg.dias_verde_max]
 	escalar = [o for o in sin_mover if o.monto >= cfg.umbral_escalar]

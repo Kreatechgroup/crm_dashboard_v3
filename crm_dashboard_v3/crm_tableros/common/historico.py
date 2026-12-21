@@ -20,8 +20,11 @@ def _estado_de(status: str) -> str:
 	return next((clave for clave, _t, lista in ESTADOS if status in lista), "abierta")
 
 
-def construir(t, ctx, asesores: list, ocultos: list = ()) -> dict:
-	"""``ocultos``: jefes que el jefe que mira no ve; su facturado suma, sin sus facturas."""
+def construir(t, ctx, asesores: list, ocultos: list = (), vista_tienda: bool = False) -> dict:
+	"""``ocultos``: jefes que el jefe que mira no ve; su facturado suma, sin sus facturas.
+
+	``vista_tienda``: lo facturado es el de toda la tienda (``ventas.facturas_de_la_tienda``);
+	si no, lo que cuenta para la meta de los asesores (solo las facturas de su tienda)."""
 	usuarios = list(dict.fromkeys(u for a in asesores for u in a.usuarios))
 	inicio = get_first_day(add_months(ctx.desde, -(t.meses_historico - 1)))
 	meses = [add_months(inicio, i) for i in range(t.meses_historico)]
@@ -41,17 +44,26 @@ def construir(t, ctx, asesores: list, ocultos: list = ()) -> dict:
 
 	facturado = defaultdict(float)
 	fac_nombres = defaultdict(set)
+	# Como la meta: sin las facturas marcadas «No suma a la meta» ni las de otra tienda.
+	tiendas_meta = t.tiendas_de_meta(ctx.establecimiento)
+	filas = []
+	sps_ocultos = {sp for a in ocultos for sp in a.sales_persons_de_ventas}
 	for a in [*asesores, *ocultos]:
-		for f in ventas.facturas_atribuidas(
-			a.sales_persons_de_ventas, a.usuario, ctx.company, inicio, ctx.hasta, t.modelo_por_defecto
-		):
-			# Como la meta: sin las facturas marcadas «No suma a la meta».
-			if not f.cuenta_meta:
-				continue
-			mes = f.fecha.strftime("%Y-%m")
-			facturado[mes] += f.monto
-			if a not in ocultos:
-				fac_nombres[mes].add(f.name)
+		filas.extend(
+			ventas.facturas_atribuidas(
+				a.sales_persons_de_ventas, a.usuario, ctx.company, inicio, ctx.hasta, t.modelo_por_defecto,
+				tiendas_meta=tiendas_meta,
+			)
+		)
+	if vista_tienda:
+		filas = ventas.facturas_de_la_tienda(t, ctx.establecimiento, filas, inicio, ctx.hasta)
+	for f in filas:
+		if not f.cuenta_meta:
+			continue
+		mes = f.fecha.strftime("%Y-%m")
+		facturado[mes] += f.monto
+		if f.sales_person not in sps_ocultos:
+			fac_nombres[mes].add(f.name)
 
 	ganadas = sum(len(conteo[m]["ganada"]) for m in llave)
 	perdidas = sum(len(conteo[m]["perdida"]) for m in llave)

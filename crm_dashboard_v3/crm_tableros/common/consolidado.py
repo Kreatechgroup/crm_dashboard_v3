@@ -32,9 +32,22 @@ def construir(t, ctx, asesores: list, vista_tienda: bool, ocultos: list = ()) ->
 	tarjetas = []
 	if vista_tienda:
 		de_ocultos = [_datos_asesor(a, t, ctx, inicio_hist) for a in ocultos]
-		tienda = _tarjeta(_("Toda la tienda"), None, [*datos.values(), *de_ocultos], modelos, meses, ctx, detalle=True)
+		# Lo facturado de la tienda: todas sus facturas, las venda quien las venda.
+		de_tienda = ventas.facturas_de_la_tienda(
+			t, ctx.establecimiento, [f for d in [*datos.values(), *de_ocultos] for f in d["filas_hist"]], inicio_hist, ctx.hasta
+		)
+		nombre_de_sp = {sp: a.nombre for a in [*asesores, *ocultos] for sp in a.sales_persons_de_ventas}
+		for f in de_tienda:
+			f.asesor_nombre = nombre_de_sp.get(f.sales_person) or (_("Otra tienda") if f.sales_person else _("Sin asesor"))
+		tienda = _tarjeta(
+			_("Toda la tienda"), None, [*datos.values(), *de_ocultos], modelos, meses, ctx, detalle=True, de_tienda=de_tienda
+		)
 		if de_ocultos:
-			_sin_detalle_de_ocultos(tienda, _tarjeta("", None, list(datos.values()), modelos, meses, ctx, detalle=True))
+			sps_ocultos = {sp for a in ocultos for sp in a.sales_persons_de_ventas}
+			visibles = [f for f in de_tienda if f.sales_person not in sps_ocultos]
+			_sin_detalle_de_ocultos(
+				tienda, _tarjeta("", None, list(datos.values()), modelos, meses, ctx, detalle=True, de_tienda=visibles)
+			)
 		meta_tienda = metas.meta_de_tienda(t, ctx.establecimiento, ctx.desde, ctx.hasta, ctx.company)
 		if meta_tienda is not None:
 			# La tienda tiene su propia meta (la del jefe de showroom), no la suma de los asesores.
@@ -75,8 +88,13 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 	usuarios = a.usuarios
 	# Ventas: con los Sales Person del asesor en todas las empresas; meta: solo los del tablero.
 	# Las facturas marcadas «No suma a la meta» se ven y se comisionan, pero no suman al avance.
+	# Solo cuentan para su meta las facturas de su tienda (empresa y marca); las de otra tienda
+	# se comisionan y se ven aparte.
 	sps = a.sales_persons_de_ventas
-	filas_hist = ventas.facturas_atribuidas(sps, a.usuario, ctx.company, inicio_hist, ctx.hasta, t.modelo_por_defecto)
+	filas_hist = ventas.facturas_atribuidas(
+		sps, a.usuario, ctx.company, inicio_hist, ctx.hasta, t.modelo_por_defecto,
+		tiendas_meta=t.tiendas_de_meta(ctx.establecimiento),
+	)
 	ordenes = consultas.ordenes_del_periodo(
 		list(sps), ventas.empresas_de_la_moneda(ctx.company), ctx.desde, ctx.hasta
 	)
@@ -111,6 +129,7 @@ def _datos_asesor(a, t, ctx, inicio_hist) -> dict:
 		# Puntualidad del mes, del reporte de RR. HH. (common/puntualidad.py).
 		"puntualidad": puntualidad.del_empleado(t.reporte_puntualidad, a.empleado, ctx.desde, ctx.hasta, ctx.hoy),
 		"facturas": facturas_mes,
+		"filas_hist": filas_hist,
 		"facturado_por_mes": ventas.por_mes([f for f in filas_hist if f.cuenta_meta]),
 		"ordenes": ordenes,
 		"cotizaciones_mes": consultas.cotizaciones_del_periodo(usuarios, t, ctx.company, ctx.desde, ctx.hasta),
@@ -167,11 +186,20 @@ def _suma(lista, campo="monto") -> float:
 	return sum(flt(x.get(campo)) for x in lista)
 
 
-def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: bool) -> dict:
+def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: bool, de_tienda: list | None = None) -> dict:
+	"""``de_tienda``: facturas de toda la tienda de los meses del histórico (tarjeta de la tienda):
+	forman su facturado, sus barras y sus documentos; la comisión es la de sus asesores."""
 	junta = defaultdict(list)
 	for d in datos:
 		for clave in ("facturas", "ordenes", "cotizaciones_mes", "cotizaciones_vigentes", "abiertas", "creadas"):
 			junta[clave].extend(d[clave])
+	# Facturas que forman el facturado (y los documentos): las de la tienda o las de los asesores.
+	de_asesores = junta["facturas"]
+	if de_tienda is not None:
+		del_mes = [f for f in de_tienda if ctx.desde <= f.fecha <= ctx.hasta]
+		facturas_meta = del_mes + [f for f in de_asesores if not f.cuenta_meta]
+	else:
+		facturas_meta = de_asesores
 	# Un mismo usuario puede estar en los Sales Person de dos asesores: en la tienda cada
 	# cotización u oportunidad se cuenta una vez (facturas y órdenes son filas por Sales Person).
 	for clave in ("cotizaciones_mes", "cotizaciones_vigentes", "abiertas", "creadas"):
@@ -181,17 +209,21 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	for d in datos:
 		for modelo, monto in d["meta"].items():
 			meta[modelo] += monto
-		for llave, monto in d["facturado_por_mes"].items():
-			por_mes[llave] += monto
+		if de_tienda is None:
+			for llave, monto in d["facturado_por_mes"].items():
+				por_mes[llave] += monto
+	if de_tienda is not None:
+		por_mes = defaultdict(float, ventas.por_mes(de_tienda))
 
 	def de(lista, modelo, campo="modelo"):
 		return lista if modelo == TOTAL else [x for x in lista if x.get(campo) == modelo]
 
 	columnas = {}
 	for modelo in modelos + [TOTAL]:
-		todas = de(junta["facturas"], modelo)
+		todas = de(facturas_meta, modelo)
 		facturas = [x for x in todas if x.cuenta_meta]
-		otras = [x for x in todas if not x.cuenta_meta]
+		mantenimiento = [x for x in todas if x.get("no_cuenta_por") == "maintenance"]
+		otras = [x for x in todas if not x.cuenta_meta and x.get("no_cuenta_por") != "maintenance"]
 		ordenes = de(junta["ordenes"], modelo)
 		cot_mes = de(junta["cotizaciones_mes"], modelo, "sales_model")
 		cot_vig = de(junta["cotizaciones_vigentes"], modelo, "sales_model")
@@ -206,8 +238,10 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 			# Al filtrar «Solo Proyectos» o «Solo Retail», la etiqueta usa el avance de esa meta.
 			"estado": ritmo(f, m, ctx.fraccion_del_mes),
 			"facturas": sorted({x.name for x in facturas}),
-			# Facturas marcadas «No suma a la meta»: se comisionan, no cuentan para el avance.
+			# Facturas marcadas «No suma a la meta» o de otra tienda: se comisionan, no cuentan para el avance.
 			"otras": {"monto": _suma(otras), "nombres": sorted({x.name for x in otras})},
+			# Facturas de órdenes tipo Maintenance: se comisionan, no cuentan para ninguna meta.
+			"mantenimiento": {"monto": _suma(mantenimiento), "nombres": sorted({x.name for x in mantenimiento})},
 			"ordenes": {"monto": _suma(ordenes), "nombres": sorted({x.name for x in ordenes})},
 			"cotizado": {"monto": _suma(cot_mes, "base_net_total"), "nombres": [x.name for x in cot_mes]},
 			"vigentes": {"monto": _suma(cot_vig, "base_net_total"), "nombres": [x.name for x in cot_vig]},
@@ -236,7 +270,7 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	}
 	# La operación de comisión se ve en todas las tarjetas; el detalle por factura
 	# y los documentos vinculados, en la del asesor elegido y en la de la tienda.
-	tarjeta["comision"] = _comision(junta["facturas"], modelos, con_filas=detalle)
+	tarjeta["comision"] = _comision(de_asesores, modelos, con_filas=detalle)
 	tarjeta["detalle"] = detalle
 	# La barra de avance es de cada asesor (en la tarjeta de la tienda no aplica).
 	tarjeta["avance"] = datos[0].get("avance") if len(datos) == 1 and empleado else None
@@ -244,7 +278,7 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	tarjeta["meta_anual"] = datos[0].get("meta_anual") if len(datos) == 1 and empleado else None
 	tarjeta["otras_monedas"] = datos[0].get("otras_monedas") if len(datos) == 1 and empleado else None
 	if detalle:
-		tarjeta["documentos"] = _documentos(junta)
+		tarjeta["documentos"] = _documentos({**junta, "facturas": facturas_meta})
 	return tarjeta
 
 
@@ -274,6 +308,8 @@ def _comision(facturas, modelos, con_filas: bool) -> dict:
 				"nota_de_credito": f.nota_de_credito,
 				"propia": f.propia,
 				"cuenta_meta": f.cuenta_meta,
+				"no_cuenta_por": f.get("no_cuenta_por"),
+				"tienda": f.get("establecimiento_lista"),
 				"sales_person": f.sales_person,
 				"neto": f.neto,
 				"gran_total": f.gran_total,
@@ -322,6 +358,8 @@ def _documentos(junta) -> dict:
 				"distribucion": f.distribucion,
 				"propia": f.propia,
 				"cuenta_meta": f.cuenta_meta,
+				"no_cuenta_por": f.get("no_cuenta_por"),
+				"tienda": f.get("establecimiento_lista"),
 				"sales_person": f.sales_person,
 				"nota_de_credito": f.nota_de_credito,
 				"oportunidad": oportunidad,

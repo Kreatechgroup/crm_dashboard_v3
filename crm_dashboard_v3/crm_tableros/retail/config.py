@@ -138,9 +138,10 @@ TABLERO = ConfigTablero(
 	tiendas_cuyo_jefe_ve_todas=(ABITO_GT,),
 	# La jefa de Plus ve Abito Guatemala completa.
 	roles_jefe_de_tiendas=(("Jefe de Plus", (ABITO_GT,)),),
-	# Meta anual del jefe de showroom contra las ventas de toda la tienda (consulta de metas
-	# de soporte): Abito GT suma las facturas de «Abito» (Grupo Creative S.A.) y de «Abito
-	# Fontabella» (Umob); Abito PA, las de «Grupo Creative».
+	# Facturas de cada tienda (empresa y marca): cuentan para la meta del mes y la meta anual
+	# de la tienda y para la de sus asesores. Abito GT: «Abito» (Grupo Creative S.A.) y «Abito
+	# Fontabella» (Umob); Abito PA: «Grupo Creative». Lo que un asesor vende en la otra tienda
+	# se le comisiona, pero cuenta para la meta de esa tienda.
 	facturas_de_tienda=(
 		(ABITO_GT, ("Abito", "Abito Fontabella")),
 		(ABITO_PA, ("Grupo Creative",)),

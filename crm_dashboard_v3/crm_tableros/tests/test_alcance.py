@@ -240,6 +240,9 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 		with (
 			patch.object(ventas, "empresas_de_la_moneda", return_value=["Umob", "Grupo"]),
 			patch.object(ventas, "_tasas_de_comision", return_value={}),
+			# Sin consultar el esquema: frappe.db.sql está simulado.
+			patch.object(ventas, "_columna_no_suma_meta", return_value="0"),
+			patch.object(ventas, "_columna_tienda", return_value="null"),
 			patch("frappe.db.sql", side_effect=sql),
 		):
 			ventas.facturas_atribuidas(
@@ -268,6 +271,7 @@ class TestVentasEnOtrasEmpresas(FrappeTestCase):
 			patch.object(ventas, "empresas_de_la_moneda", return_value=["Umob"]),
 			patch.object(ventas, "_tasas_de_comision", return_value={SP_PROYECTOS: 1}),
 			patch.object(ventas, "_columna_no_suma_meta", return_value="ifnull(si.`custom_no_suma_a_meta`, 0)"),
+			patch.object(ventas, "_columna_tienda", return_value="null"),
 			patch("frappe.db.sql", side_effect=sql),
 		):
 			filas = ventas.facturas_atribuidas(

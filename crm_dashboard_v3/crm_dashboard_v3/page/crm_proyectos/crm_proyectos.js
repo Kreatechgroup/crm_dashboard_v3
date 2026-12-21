@@ -905,7 +905,7 @@ class TableroProyectos extends BaseProyectos {
 		if (clave === "won") {
 			return {
 				titulo: __("Facturado en {0}", [this.mes_en_texto()]),
-				sub: __("Facturas atribuidas por Comisiones Asesor de su orden de venta, o creadas por el asesor sin orden, en todas sus empresas"),
+				sub: __("Facturas de la tienda (empresa y marca) atribuidas por Comisiones Asesor de su orden de venta, o creadas por el asesor sin orden. En la tienda, todas sus facturas"),
 				doctype: "Sales Invoice",
 				nombres: k.meta.facturas,
 				filas: k.meta.filas.map((f) => ({
