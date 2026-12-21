@@ -51,7 +51,9 @@ def _sql_atribuidas(*tiendas, tipo_orden="Sales"):
 
 class TestTiendasDeMeta(FrappeTestCase):
 	def test_cada_tienda_cuenta_su_empresa_y_marca(self):
-		self.assertEqual(PROYECTOS_T.tiendas_de_meta(PLUS), (PLUS, "Creative Mobiliario"))
+		self.assertEqual(
+			PROYECTOS_T.tiendas_de_meta(PLUS), (PLUS, "Plus Fontabella Servicios", "Creative Mobiliario", "Creative.")
+		)
 		self.assertEqual(RETAIL_T.tiendas_de_meta(ABITO_GT), ("Abito", "Abito Fontabella"))
 		self.assertEqual(RETAIL_T.tiendas_de_meta(ABITO_PA), ("Grupo Creative",))
 		# Una tienda sin facturas configuradas no filtra.
@@ -73,10 +75,12 @@ class TestFacturaDeOtraTienda(FrappeTestCase):
 			)
 
 	def test_asesor_de_plus_que_vende_en_abito_comisiona_pero_no_suma_a_su_meta(self):
-		filas = self._filas(PLUS, "Abito Fontabella", "Creative Mobiliario")
+		filas = self._filas(PLUS, "Abito Fontabella", "Creative Mobiliario", "Creative.", "Creative")
 		por_tienda = {f.establecimiento_lista: f for f in filas}
 		self.assertTrue(por_tienda[PLUS].cuenta_meta)
 		self.assertTrue(por_tienda["Creative Mobiliario"].cuenta_meta)
+		self.assertTrue(por_tienda["Creative."].cuenta_meta)
+		self.assertEqual(por_tienda["Creative"].no_cuenta_por, "otra_tienda")
 		abito = por_tienda["Abito Fontabella"]
 		self.assertFalse(abito.cuenta_meta)
 		self.assertEqual(abito.no_cuenta_por, "otra_tienda")
@@ -118,7 +122,7 @@ class TestFacturasDeLaTienda(FrappeTestCase):
 		]
 		with patch.object(ventas, "filas_de_tienda", return_value=de_tienda) as ft:
 			filas = ventas.facturas_de_la_tienda(PROYECTOS_T, PLUS, asesores, DESDE, HASTA)
-		self.assertEqual(ft.call_args.args[0], (PLUS,))
+		self.assertEqual(ft.call_args.args[0], (PLUS, "Plus Fontabella Servicios"))
 		self.assertEqual([f.name for f in filas], ["SINV-ABITO-EN-PLUS", "SINV-CM"])
 
 	def test_sin_facturas_de_tienda_configuradas_suma_las_de_los_asesores(self):

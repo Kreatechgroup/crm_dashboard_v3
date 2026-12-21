@@ -143,10 +143,11 @@ TABLERO = ConfigTablero(
 	titulo_asesor="Mis proyectos · {0}",
 	titulo_jefe_asesor="Proyectos de {0}",
 	titulo_tienda="Proyectos · toda la tienda",
-	# Para la meta cuentan las facturas de Plus (Umob); las que un asesor de Plus vende en otra
-	# tienda (p. ej. Abito) se le comisionan, pero cuentan para la meta de esa tienda.
-	facturas_de_tienda=((PLUS, (PLUS,)),),
-	# En «Creative Mobiliario» (Grupo Creative S.A.) también facturan otras áreas: cuentan solo
-	# las ventas de los asesores de Plus.
-	facturas_de_asesores=((PLUS, ("Creative Mobiliario",)),),
+	# Para la meta cuentan las facturas de Plus (Umob: importado y servicios); las que un asesor
+	# de Plus vende en otra tienda (p. ej. Abito) se le comisionan, pero cuentan para la meta de
+	# esa tienda.
+	facturas_de_tienda=((PLUS, (PLUS, "Plus Fontabella Servicios")),),
+	# En «Creative Mobiliario» y «Creative.» (Grupo Creative S.A.) también facturan otras áreas:
+	# cuentan solo las ventas de los asesores de Plus.
+	facturas_de_asesores=((PLUS, ("Creative Mobiliario", "Creative.")),),
 )
