@@ -222,7 +222,8 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 	for modelo in modelos + [TOTAL]:
 		todas = de(facturas_meta, modelo)
 		facturas = [x for x in todas if x.cuenta_meta]
-		otras = [x for x in todas if not x.cuenta_meta]
+		mantenimiento = [x for x in todas if x.get("no_cuenta_por") == "maintenance"]
+		otras = [x for x in todas if not x.cuenta_meta and x.get("no_cuenta_por") != "maintenance"]
 		ordenes = de(junta["ordenes"], modelo)
 		cot_mes = de(junta["cotizaciones_mes"], modelo, "sales_model")
 		cot_vig = de(junta["cotizaciones_vigentes"], modelo, "sales_model")
@@ -239,6 +240,8 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 			"facturas": sorted({x.name for x in facturas}),
 			# Facturas marcadas «No suma a la meta» o de otra tienda: se comisionan, no cuentan para el avance.
 			"otras": {"monto": _suma(otras), "nombres": sorted({x.name for x in otras})},
+			# Facturas de órdenes tipo Maintenance: se comisionan, no cuentan para ninguna meta.
+			"mantenimiento": {"monto": _suma(mantenimiento), "nombres": sorted({x.name for x in mantenimiento})},
 			"ordenes": {"monto": _suma(ordenes), "nombres": sorted({x.name for x in ordenes})},
 			"cotizado": {"monto": _suma(cot_mes, "base_net_total"), "nombres": [x.name for x in cot_mes]},
 			"vigentes": {"monto": _suma(cot_vig, "base_net_total"), "nombres": [x.name for x in cot_vig]},

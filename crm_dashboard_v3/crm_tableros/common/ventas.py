@@ -9,6 +9,8 @@ Las notas de crédito (montos negativos) restan.
 Meta: al asesor le cuentan las facturas de su tienda (empresa y marca, por
 ``establecimiento_lista``; ver ``ConfigTablero.tiendas_de_meta``). Las que vende en otra
 tienda se le comisionan, pero cuentan para la meta de esa otra tienda (``filas_de_tienda``).
+Las de órdenes de venta tipo Maintenance no cuentan para ninguna meta (ni del asesor ni de
+la tienda), pero se comisionan y se ven aparte en el consolidado.
 
 Cuentan las ventas de **todas las empresas** con la misma moneda que la del tablero:
 un asesor de Plus también vende por Grupo Creative, con su Sales Person de Umob o
@@ -39,6 +41,8 @@ def empresas_de_la_moneda(company: str) -> list[str]:
 CAMPO_NO_SUMA_META = "custom_no_suma_a_meta"
 # Tienda (empresa y marca) de la factura.
 CAMPO_TIENDA = "establecimiento_lista"
+# Order Type de la orden de venta cuyas facturas no cuentan para ninguna meta (sí se comisionan).
+ORDEN_SIN_META = "Maintenance"
 
 
 def _columna_no_suma_meta() -> str:
@@ -68,8 +72,8 @@ def facturas_atribuidas(
 
 	``company`` es la del tablero: se suman sus ventas y las de las empresas con su moneda
 	(o las de ``companias``, si se dan). Cada fila dice si cuenta para la meta
-	(``cuenta_meta``): no cuenta si la factura tiene marcada la casilla «No suma a la meta»
-	ni si es de otra tienda (su ``establecimiento_lista`` no está en ``tiendas_meta``; None =
+	(``cuenta_meta``): no cuenta si su orden de venta es tipo Maintenance, si la factura tiene
+	marcada la casilla «No suma a la meta» ni si es de otra tienda (su ``establecimiento_lista`` no está en ``tiendas_meta``; None =
 	sin filtro por tienda). Las que no cuentan se comisionan igual.
 	"""
 	no_suma = _columna_no_suma_meta()
@@ -91,7 +95,7 @@ def facturas_atribuidas(
 		select si.name, si.company, si.posting_date, si.customer_name, si.is_return,
 			si.base_grand_total, si.outstanding_amount, {no_suma} as no_suma_meta,
 			{tienda} as establecimiento_lista,
-			so.name as sales_order, so.sales_model_1 as modelo_orden,
+			so.name as sales_order, so.sales_model_1 as modelo_orden, so.order_type as tipo_orden,
 			ca.asesor, ca.distribucion,
 			sum(sii.base_net_amount) as neto
 		from `tabSales Invoice` si
@@ -168,8 +172,12 @@ def _fila(f, modelo, sales_person, distribucion, tasa, propia=False, tiendas_met
 	# Parte cobrada sin IVA: neto × (total − saldo) ÷ total.
 	cobrado = neto * (gran_total - flt(f.outstanding_amount)) / gran_total if gran_total else 0
 	base = cobrado * distribucion / 100
+	mantenimiento = f.get("tipo_orden") == ORDEN_SIN_META
 	marcada = bool(cint(f.get("no_suma_meta")))
 	otra_tienda = tiendas_meta is not None and f.get("establecimiento_lista") not in tiendas_meta
+	no_cuenta_por = (
+		"maintenance" if mantenimiento else "marcada" if marcada else "otra_tienda" if otra_tienda else None
+	)
 	return frappe._dict(
 		name=f.name,
 		empresa=f.company,
@@ -180,9 +188,10 @@ def _fila(f, modelo, sales_person, distribucion, tasa, propia=False, tiendas_met
 		sales_person=sales_person,
 		propia=propia,
 		establecimiento_lista=f.get("establecimiento_lista"),
-		cuenta_meta=not (marcada or otra_tienda),
-		# Por qué no cuenta: «marcada» (casilla «No suma a la meta») u «otra_tienda».
-		no_cuenta_por="marcada" if marcada else ("otra_tienda" if otra_tienda else None),
+		cuenta_meta=no_cuenta_por is None,
+		# Por qué no cuenta: «maintenance» (orden tipo Maintenance), «marcada» (casilla
+		# «No suma a la meta») u «otra_tienda».
+		no_cuenta_por=no_cuenta_por,
 		nota_de_credito=bool(f.is_return),
 		distribucion=distribucion,
 		neto=neto,
@@ -218,8 +227,8 @@ def facturado(
 	modelo_por_defecto: str,
 	tiendas_meta: tuple[str, ...] | None = None,
 ) -> dict:
-	"""Total facturado del periodo para la meta y las facturas que lo forman (sin las marcadas
-	«No suma a la meta» ni las de otra tienda)."""
+	"""Total facturado del periodo para la meta y las facturas que lo forman (sin las de órdenes
+	Maintenance, las marcadas «No suma a la meta» ni las de otra tienda)."""
 	filas = [
 		f
 		for f in facturas_atribuidas(
@@ -245,7 +254,8 @@ def filas_de_tienda(
 	fila de Comisiones Asesor (× su distribución; 100 % si no tiene orden o asesor).
 
 	Facturas enviadas con ``establecimiento_lista`` de la tienda (de cualquier empresa), sin las
-	marcadas «No calcular comisiones» ni «No suma a la meta». Las notas de crédito restan.
+	marcadas «No calcular comisiones» ni «No suma a la meta» y sin las líneas de órdenes tipo
+	Maintenance. Las notas de crédito restan.
 	El modelo es el «Modelo de Venta» de la orden; si no tiene, el del Sales Person
 	(``modelo_de``) o ``modelo_por_defecto``.
 
@@ -271,11 +281,12 @@ def filas_de_tienda(
 		left join `tabSales Order` so on so.name = sii.sales_order
 		left join `tabComisiones Asesores` ca on ca.parent = so.name and ca.parenttype = 'Sales Order'
 		where si.docstatus = 1 {sin_comision} and {_columna_no_suma_meta()} = 0
+			and ifnull(so.order_type, '') != %(sin_meta)s
 			and si.`{CAMPO_TIENDA}` in %(lista)s
 			and si.posting_date between %(desde)s and %(hasta)s
 		group by si.name, sii.sales_order, ca.name
 		""",
-		{"lista": tuple(establecimientos_lista), "desde": desde, "hasta": hasta},
+		{"lista": tuple(establecimientos_lista), "desde": desde, "hasta": hasta, "sin_meta": ORDEN_SIN_META},
 		as_dict=True,
 	)
 	resultado = []
