@@ -150,4 +150,11 @@ TABLERO = ConfigTablero(
 	# En «Creative Mobiliario» y «Creative.» (Grupo Creative S.A.) también facturan otras áreas:
 	# cuentan solo las ventas de los asesores de Plus.
 	facturas_de_asesores=((PLUS, ("Creative Mobiliario", "Creative.")),),
+	# Pestaña «Actividad»: metas mensuales de la Tabla de metas (prospección no tiene tipo de meta).
+	metas_actividad=(
+		("visitas", "Visit Log"),
+		("test_drives", "Test Drive"),
+		("leads", "Lead"),
+		("actividades", "Opportunity Activity"),
+	),
 )

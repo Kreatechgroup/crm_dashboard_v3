@@ -20,7 +20,7 @@ from crm_dashboard_v3.crm_tableros.common.etapas import (
 	CAMPO_PROXIMO_PASO,
 )
 from crm_dashboard_v3.crm_tableros.common.formato import nombres_de_usuarios
-from crm_dashboard_v3.crm_tableros.common import consolidado, historico
+from crm_dashboard_v3.crm_tableros.common import actividad, consolidado, historico
 from crm_dashboard_v3.crm_tableros.proyectos import embudo
 from crm_dashboard_v3.crm_tableros.proyectos.config import TABLERO
 
@@ -56,6 +56,15 @@ def get_consolidado(mes: str | None = None, asesor: str | None = None, estableci
 	if a.sin_datos:
 		return a.base
 	return {**a.base, **consolidado.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda)}
+
+
+@frappe.whitelist()
+def get_actividad(mes: str | None = None, asesor: str | None = None, establecimiento: str | None = None):
+	"""Pestaña «Actividad»: visitas, prospecciones, test drives, leads y actividades del mes."""
+	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
+	if a.sin_datos:
+		return a.base
+	return {**a.base, **actividad.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda)}
 
 
 @frappe.whitelist()

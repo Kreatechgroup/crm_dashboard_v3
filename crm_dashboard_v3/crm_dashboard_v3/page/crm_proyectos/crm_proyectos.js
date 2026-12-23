@@ -131,11 +131,13 @@ class TableroProyectos extends BaseProyectos {
 		this.cancelar_recalculo();
 		this.historico = null;
 		this.consolidado = null;
+		this.actividad = null;
 	}
 
 	despues_de_cargar() {
 		if (this.estado.sel) this.cargar_oportunidad(this.estado.sel, false);
 		if (this.estado.vista === "consolidado") this.cargar_consolidado();
+		else if (this.estado.vista === "actividad") this.cargar_actividad();
 		else this.cargar_historico();
 	}
 
@@ -148,6 +150,7 @@ class TableroProyectos extends BaseProyectos {
 		const vistas = [
 			["embudo", __("Embudo · {0}", [this.texto_modelos()])],
 			["consolidado", __("Consolidado por asesor · {0}", [this.texto_modelos()])],
+			["actividad", __("Actividad")],
 		]
 			.map(
 				([k, label]) =>
@@ -158,12 +161,20 @@ class TableroProyectos extends BaseProyectos {
 		return `
 			<div role="tablist" aria-label="${__("Vistas del tablero")}" class="crm-vistas">${vistas}</div>
 			${this.html_ver()}
-			${this.estado.vista === "consolidado" ? `<section class="crm-consolidado crm-card">${this.html_cargando()}</section>` : this.html_vista_embudo()}`;
+			${
+				this.estado.vista === "consolidado"
+					? `<section class="crm-consolidado crm-card">${this.html_cargando()}</section>`
+					: this.estado.vista === "actividad"
+					? `<section class="crm-actividad crm-card">${this.html_cargando()}</section>`
+					: this.html_vista_embudo()
+			}`;
 	}
 
 	despues_de_pintar() {
 		if (this.estado.vista === "consolidado") {
 			if (this.consolidado) this.pintar_consolidado();
+		} else if (this.estado.vista === "actividad") {
+			if (this.actividad) this.pintar_actividad();
 		} else {
 			this.pintar_panel();
 		}
@@ -186,6 +197,15 @@ class TableroProyectos extends BaseProyectos {
 			.then((c) => {
 				this.consolidado = c;
 				this.pintar_consolidado();
+			});
+	}
+
+	cargar_actividad() {
+		return crm_tableros
+			.llamar(API_PROYECTOS + "get_actividad", this.args(), { freeze: true, mensaje: __("Calculando actividad…") })
+			.then((a) => {
+				this.actividad = a;
+				this.pintar_actividad();
 			});
 	}
 
@@ -1537,6 +1557,7 @@ class TableroProyectos extends BaseProyectos {
 				this.estado.vista = valor;
 				this.pintar();
 				if (valor === "consolidado" && !this.consolidado) this.cargar_consolidado();
+				if (valor === "actividad" && !this.actividad) this.cargar_actividad();
 				if (valor === "embudo" && !this.historico) this.cargar_historico();
 			},
 			erp: () => crm_tableros.abrir_lista($t.attr("data-doctype"), this.nombres_de($t.attr("data-nombres"), $t.attr("data-fila"))),

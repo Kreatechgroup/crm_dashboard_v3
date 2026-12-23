@@ -978,8 +978,128 @@ crm_tableros.VistasDelMes = (Base) =>
 		}
 
 
+		// ------------------------------------------------------------------
+		// Actividad del mes (common/actividad.py): visitas, prospecciones, test drives, leads
+		// y actividades contra sus metas de la Tabla de metas.
+		// ------------------------------------------------------------------
+
+		pintar_actividad() {
+			this.$body.find(".crm-actividad").html(this.html_actividad());
+		}
+
+		metricas_actividad() {
+			return [
+				{ clave: "visitas", titulo: __("Visitas (Visit Log)"), doctype: "Visit Log", unidad: [__("visita"), __("visitas")] },
+				{ clave: "prospecciones", titulo: __("Prospecciones"), doctype: "Visit Log", unidad: [__("prospección"), __("prospecciones")] },
+				{ clave: "test_drives", titulo: __("Test drives"), doctype: "Test Drive", unidad: [__("test drive"), __("test drives")] },
+				{ clave: "leads", titulo: __("Leads"), doctype: "Lead", unidad: [__("lead"), __("leads")] },
+				{ clave: "actividades", titulo: __("Actividades de oportunidades"), doctype: "Opportunity Activity", unidad: [__("actividad"), __("actividades")] },
+			];
+		}
+
+		html_actividad() {
+			const act = this.actividad;
+			if (!act || act.mensaje) return "";
+			const datos = act.actividad;
+			const [principal, ...asesores] = datos.tarjetas;
+			const nota = __(
+				"Del mes de {0}, contra las metas mensuales de la Tabla de metas (Visit Log, Test Drive, Lead y Opportunity Activity). Visitas = Visit Log enviados que atendió el asesor (showroom y prospección, sin los de prueba). Test drives = enviados del asesor responsable, sin cancelados ni denegados. Leads = creados con el asesor como dueño. Actividades = las que registró en sus oportunidades. Toca un número para ver los documentos.",
+				[this.mes_en_texto()]
+			);
+			return `
+				<div class="crm-cons-cab">
+					<div>
+						<h2 class="crm-con-ayuda">${this.e(principal.es_tienda ? __("Actividad de toda la tienda") : __("Actividad de {0}", [principal.nombre]))}${this.ayuda(nota)}</h2>
+						<p class="crm-sub crm-sub-pegado">${this.e(__("{0} · comparada con el mes anterior", [this.mes_en_texto()]))}</p>
+					</div>
+				</div>
+				<section class="crm-kpis" aria-label="${__("Actividad del mes")}">
+					${this.metricas_actividad().map((m) => this.html_metrica_actividad(principal, 0, m)).join("")}
+				</section>
+				${datos.vista_tienda && asesores.length ? this.html_actividad_por_asesor(asesores) : ""}`;
+		}
+
+		html_metrica_actividad(tarjeta, i, def) {
+			const m = tarjeta.metricas[def.clave];
+			const ref = `act:${i}:${def.clave}`;
+			const boton = (texto, sub, clase = "crm-boton-texto") =>
+				`<button type="button" class="${clase}" data-accion="erp" data-doctype="${def.doctype}" data-nombres="${ref}${sub}">${this.e(texto)}</button>`;
+			const con_meta = m.meta !== undefined;
+			const desglose = (lista, campo) =>
+				lista.length ? lista.map((g, j) => boton(__("{0}: {1}", [g.valor, g.cantidad]), `:${campo}:${j}`)).join(" · ") : `<span class="crm-sub">${__("Sin registros")}</span>`;
+			let detalle = "";
+			if (def.clave === "visitas") {
+				detalle = [
+					boton(__("Showroom: {0}", [m.showroom.cantidad]), ":showroom"),
+					boton(__("Pidieron cotización: {0}", [m.cotizaron.cantidad]), ":cotizaron"),
+					boton(__("Compraron: {0}", [m.compraron.cantidad]), ":compraron"),
+				].join(" · ");
+			} else if (def.clave === "prospecciones") {
+				detalle =
+					desglose(m.por_resultado, "por_resultado") +
+					(m.seguimiento_pasado.cantidad
+						? `<div class="crm-aviso-mal">${boton(__("{0} con fecha de seguimiento ya pasada", [m.seguimiento_pasado.cantidad]), ":seguimiento_pasado")}</div>`
+						: "");
+			} else if (def.clave === "actividades") {
+				detalle = desglose(m.por_tipo, "por_tipo");
+			} else {
+				detalle = desglose(m.por_estado, "por_estado");
+			}
+			const avance = con_meta && m.meta ? Math.min(100, Math.round((m.cantidad / m.meta) * 100)) : 0;
+			return `
+				<div class="crm-card ${con_meta && m.estado ? "crm-kpi-ritmo-" + this.e(m.estado.clave) : ""}">
+					<div class="crm-kpi-titulo">${this.e(def.titulo)}</div>
+					<div class="crm-kpi-fila">
+						${boton(String(m.cantidad), "", "crm-kpi-valor")}
+						${con_meta && m.meta ? `<span class="crm-kpi-de">${__("de")} ${this.e(m.meta)}</span>` : ""}
+						${con_meta && m.estado ? this.tag(m.estado, m.estado.texto, true) : ""}
+					</div>
+					${
+						con_meta && m.meta
+							? `<div class="crm-barra" role="img" aria-label="${this.e(__("{0}% de la meta", [m.porcentaje]))}"><div class="crm-barra-avance" style="width:${avance}%"></div></div>`
+							: ""
+					}
+					<div class="crm-kpi-pie">${this.e(
+						(con_meta ? "" : __("Sin tipo de meta en la Tabla de metas") + " · ") + __("Mes anterior: {0}", [m.anterior])
+					)}</div>
+					<div class="crm-kpi-pie">${detalle}</div>
+				</div>`;
+		}
+
+		html_actividad_por_asesor(asesores) {
+			const defs = this.metricas_actividad();
+			const celda = (t, i, def) => {
+				const m = t.metricas[def.clave];
+				const meta = m.meta ? __("de {0} · {1}%", [m.meta, m.porcentaje]) : m.meta === undefined ? "" : __("sin meta");
+				return `<td class="crm-der">
+					<button type="button" class="crm-enlace" data-accion="erp" data-doctype="${def.doctype}" data-nombres="act:${i}:${def.clave}">${this.e(m.cantidad)}</button>
+					<span class="crm-sub">${this.e(meta)}</span>
+					${m.estado ? this.tag(m.estado, m.estado.color, true) : ""}
+				</td>`;
+			};
+			return `
+				<div class="crm-scroll crm-mt-8">
+					<table class="crm-tabla">
+						<caption class="crm-sr">${__("Actividad del mes por asesor")}</caption>
+						<thead><tr><th class="crm-izq">${__("Asesor")}</th>${defs.map((d) => `<th class="crm-der">${this.e(d.titulo)}</th>`).join("")}</tr></thead>
+						<tbody>
+							${asesores
+								.map((t, k) => `<tr><td class="crm-izq">${this.e(t.nombre)}</td>${defs.map((d) => celda(t, k + 1, d)).join("")}</tr>`)
+								.join("")}
+						</tbody>
+					</table>
+				</div>`;
+		}
+
 		// Registros que forman un número de las vistas del mes (para abrir la lista de ERPNext).
 		nombres_de_vistas(clave) {
+			if (clave.startsWith("act:")) {
+				const [, i, metrica, campo, j] = clave.split(":");
+				const m = this.actividad.actividad.tarjetas[Number(i)].metricas[metrica];
+				if (!campo) return m.nombres;
+				const x = j !== undefined ? m[campo][Number(j)] : m[campo];
+				return x ? x.nombres : [];
+			}
 			if (clave.startsWith("hist:")) {
 				const [, campo, i] = clave.split(":");
 				return this.historico.meses[Number(i)][campo];

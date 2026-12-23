@@ -76,6 +76,9 @@ class ConfigTablero:
 	# tienda) solo cuando la venta es de un asesor de la tienda (p. ej. Plus: «Creative
 	# Mobiliario», donde también facturan otras áreas de Grupo Creative).
 	facturas_de_asesores: tuple[tuple[str, tuple[str, ...]], ...] = ()
+	# Pestaña «Actividad»: métrica (visitas, test_drives, leads, actividades) -> «Tipo de Meta»
+	# de la Tabla de metas con su meta mensual (common/actividad.py).
+	metas_actividad: tuple[tuple[str, str], ...] = ()
 	# Solo cuentan como asesores los empleados cuyo puesto (Employee.designation) empieza
 	# con alguno de estos textos. Vacío = cualquier puesto. Los jefes globales no se filtran.
 	puestos_asesor: tuple[str, ...] = ()
