@@ -9,6 +9,8 @@
 5. «Crear oportunidad» deja la visita y la oportunidad ligadas en los dos sentidos.
 6. La página carga en menos de 3 segundos con un mes de datos.
 
+También la pestaña «Actividad» (la misma de CRM Proyectos, con las metas de Abito).
+
 Las pruebas que leen datos reales del sitio de pruebas (2 y 6) se saltan si no existen;
 las demás no escriben en la base.
 """
@@ -21,7 +23,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
 
-from crm_dashboard_v3.crm_tableros.common import alcance, contexto, metas, ventas
+from crm_dashboard_v3.crm_tableros.common import actividad, alcance, contexto, metas, ventas
 from crm_dashboard_v3.crm_tableros.common.contexto import Contexto
 from crm_dashboard_v3.crm_tableros.common.etapas import etapa_efectiva
 from crm_dashboard_v3.crm_tableros.common.tableros import tablero_de
@@ -650,6 +652,52 @@ class TestDatosRealesDelSitio(FrappeTestCase):
 		self.assertIn("lista", resultado)
 		self.assertLess(tablero, 3, f"get_tablero tardó {tablero:.2f} s")
 		self.assertLess(consolidado, 3, f"get_consolidado tardó {consolidado:.2f} s")
+
+
+	def test_actividad_de_la_tienda_con_noviembre(self):
+		"""Pestaña «Actividad»: Abito Fontabella con noviembre completo, primero «Toda la tienda»."""
+		if not frappe.db.exists("Sales Person", {"establecimiento": ABITO_GT, "enabled": 1}):
+			self.skipTest("El sitio no tiene asesores de Abito Fontabella.")
+		with patch("frappe.get_roles", return_value=["System Manager"]):
+			inicio = time.perf_counter()
+			resultado = api.get_actividad(mes="2026-11", establecimiento=ABITO_GT)
+			tarda = time.perf_counter() - inicio
+		tarjetas = resultado["actividad"]["tarjetas"]
+		self.assertEqual(tarjetas[0]["nombre"], "Toda la tienda")
+		self.assertEqual(set(tarjetas[0]["metricas"]), {"visitas", "prospecciones", "test_drives", "leads", "actividades"})
+		self.assertLess(tarda, 3, f"get_actividad tardó {tarda:.2f} s")
+
+	def test_metas_de_actividad_de_marielos(self):
+		if not frappe.db.exists("Tabla de metas", {"asesor": MARIELOS_SP, "tipo_de_meta": "Visit Log", "docstatus": 1}):
+			self.skipTest("El sitio no tiene metas de actividad de María Moreira.")
+		ctx = _ctx(desde=date(2026, 11, 1), hasta=date(2026, 11, 30), sales_persons={MARIELOS_SP: RETAIL})
+		meta = actividad.metas_de_actividad(TABLERO, [MARIELOS_SP], ctx)
+		self.assertTrue({"visitas", "test_drives", "leads", "actividades"} <= set(meta))
+
+
+class TestActividadRetail(FrappeTestCase):
+	def test_usa_las_metas_de_actividad_como_proyectos(self):
+		self.assertEqual(
+			dict(TABLERO.metas_actividad),
+			{"visitas": "Visit Log", "test_drives": "Test Drive", "leads": "Lead", "actividades": "Opportunity Activity"},
+		)
+
+	def test_solo_cuenta_los_asesores_visibles(self):
+		"""Los jefes que el jefe que mira no ve (``ocultos``) no entran en la actividad."""
+		visible, oculto = MagicMock(name="visible"), MagicMock(name="oculto")
+		a = MagicMock(sin_datos=False, base={"titulo": "CRM Retail"}, tablero=TABLERO, ctx=_ctx(es_jefe=True))
+		a.seleccion, a.vista_tienda, a.ocultos = [visible], True, [oculto]
+		with patch.object(alcance, "obtener", return_value=a), patch.object(
+			actividad, "construir", return_value={"actividad": {}}
+		) as construir:
+			resultado = api.get_actividad(mes="2026-11")
+		construir.assert_called_once_with(TABLERO, a.ctx, [visible], True)
+		self.assertEqual(resultado, {"titulo": "CRM Retail", "actividad": {}})
+
+	def test_sin_datos_devuelve_solo_la_base(self):
+		a = MagicMock(sin_datos=True, base={"mensaje": "Sin Sales Person"})
+		with patch.object(alcance, "obtener", return_value=a):
+			self.assertEqual(api.get_actividad(), {"mensaje": "Sin Sales Person"})
 
 
 class TestPanelesRetail(FrappeTestCase):

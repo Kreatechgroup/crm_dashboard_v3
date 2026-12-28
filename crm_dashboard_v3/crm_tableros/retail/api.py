@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, flt, getdate, nowdate
 
-from crm_dashboard_v3.crm_tableros.common import acciones, alcance, consolidado, consultas, contexto, etapas, historico, venta_pos
+from crm_dashboard_v3.crm_tableros.common import acciones, actividad, alcance, consolidado, consultas, contexto, etapas, historico, venta_pos
 from crm_dashboard_v3.crm_tableros.common.etapas import CAMPO_ETAPA, etapa_efectiva
 from crm_dashboard_v3.crm_tableros.common.formato import nombres_de_usuarios
 from crm_dashboard_v3.crm_tableros.common.tableros import tablero_de_oportunidad
@@ -61,6 +61,18 @@ def get_consolidado(mes: str | None = None, asesor: str | None = None, estableci
 	if a.sin_datos:
 		return a.base
 	return {**a.base, **consolidado.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda, a.ocultos)}
+
+
+@frappe.whitelist()
+def get_actividad(mes: str | None = None, asesor: str | None = None, establecimiento: str | None = None):
+	"""Pestaña «Actividad»: visitas, prospecciones, test drives, leads y actividades del mes.
+
+	Solo los asesores visibles: los jefes con ventas propias que el jefe que mira no ve
+	(``Alcance.ocultos``) tampoco entran en «Toda la tienda»."""
+	a = alcance.obtener(TABLERO, mes, asesor, establecimiento)
+	if a.sin_datos:
+		return a.base
+	return {**a.base, **actividad.construir(a.tablero, a.ctx, a.seleccion, a.vista_tienda)}
 
 
 @frappe.whitelist()
