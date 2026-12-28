@@ -19,7 +19,7 @@ from datetime import datetime, time
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, flt, get_first_day, get_last_day, getdate
+from frappe.utils import add_months, flt, get_first_day, get_last_day, getdate, strip_html_tags
 
 from crm_dashboard_v3.crm_tableros.common import metas
 from crm_dashboard_v3.crm_tableros.common.formato import ritmo
@@ -29,6 +29,8 @@ PROSPECCION = "Prospección"
 # Estados de Test Drive que no cuentan para la meta (el test drive no se hizo).
 TEST_DRIVE_SIN_META = ("Cancelado", "Denegada")
 SIN_DATO = "Sin dato"
+# Largo máximo de comentarios y próximos pasos en la tabla de detalle.
+LARGO_TEXTO = 140
 
 
 def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
@@ -51,9 +53,11 @@ def construir(t, ctx, asesores: list, vista_tienda: bool) -> dict:
 					meta_tienda[clave] += flt(m["meta"])
 		tarjetas.append(_tarjeta(_("Toda la tienda"), None, usuarios, docs, docs_ant, meta_tienda, ctx))
 	tarjetas.extend(por_asesor)
+	nombre_de = {u: a.nombre for a in asesores for u in a.usuarios}
 	return {
 		"actividad": {
 			"tarjetas": tarjetas,
+			"filas": filas(docs, nombre_de),
 			"vista_tienda": vista_tienda,
 			"mes_anterior": inicio_ant.strftime("%Y-%m"),
 		}
@@ -77,25 +81,47 @@ def documentos(usuarios: list[str], desde, hasta) -> dict[str, list]:
 			"custom_resultado_visita as resultado",
 			"custom_fecha_seguimiento as seguimiento",
 			"test_doc",
+			"fecha_hora as fecha",
+			"source as origen",
+			"comentario",
+			"custom_nombre_empresa as empresa",
+			"custom_objetivo_visita as objetivo",
+			"custom_proximos_pasos as proximos_pasos",
 		],
 		limit_page_length=0,
 	)
 	test_drives = frappe.get_all(
 		"Test Drive",
 		filters={"docstatus": 1, "asesor": ["in", usuarios], "date_time": ["between", rango]},
-		fields=["name", "asesor as usuario", "status"],
+		fields=["name", "asesor as usuario", "status", "date_time as fecha", "link_name as cliente", "quotation as cotizacion"],
 		limit_page_length=0,
 	)
 	leads = frappe.get_all(
 		"Lead",
 		filters={"lead_owner": ["in", usuarios], "creation": ["between", rango]},
-		fields=["name", "lead_owner as usuario", "status"],
+		fields=[
+			"name",
+			"lead_owner as usuario",
+			"status",
+			"creation as fecha",
+			"lead_name as nombre",
+			"company_name as empresa",
+			"source as origen",
+		],
 		limit_page_length=0,
 	)
 	actividades = frappe.get_all(
 		"Opportunity Activity",
 		filters={"owner": ["in", usuarios], "creation": ["between", rango]},
-		fields=["name", "owner as usuario", "activity_type as tipo"],
+		fields=[
+			"name",
+			"owner as usuario",
+			"activity_type as tipo",
+			"creation as fecha",
+			"opportunity as oportunidad",
+			"comment as comentario",
+			"next_contact_date as proximo_contacto",
+		],
 		limit_page_length=0,
 	)
 	return {
@@ -103,6 +129,96 @@ def documentos(usuarios: list[str], desde, hasta) -> dict[str, list]:
 		"test_drives": test_drives,
 		"leads": leads,
 		"actividades": actividades,
+	}
+
+
+def _texto(valor) -> str:
+	texto = " ".join(strip_html_tags(valor or "").split())
+	return texto if len(texto) <= LARGO_TEXTO else texto[: LARGO_TEXTO - 1].rstrip() + "…"
+
+
+def _clientes_de_oportunidades(nombres) -> dict[str, str]:
+	"""Oportunidad -> nombre del cliente o lead.
+	get_all: oportunidades de las actividades de los propios asesores (ver arriba)."""
+	if not nombres:
+		return {}
+	return {
+		o.name: o.customer_name or o.party_name or ""
+		for o in frappe.get_all(
+			"Opportunity",
+			filters={"name": ["in", list(nombres)]},
+			fields=["name", "customer_name", "party_name"],
+			limit_page_length=0,
+		)
+	}
+
+
+def filas(docs: dict, nombre_de: dict[str, str]) -> dict[str, list[dict]]:
+	"""Detalle de cada documento del mes para la tabla bajo las tarjetas, más reciente primero.
+	Las prospecciones usan las filas de visitas (el navegador elige por nombre)."""
+
+	def asesor(x) -> str:
+		return nombre_de.get(x.usuario, x.usuario)
+
+	def por_fecha(lista) -> list[dict]:
+		return sorted(lista, key=lambda x: str(x["fecha"] or ""), reverse=True)
+
+	clientes = _clientes_de_oportunidades({x.oportunidad for x in docs["actividades"] if x.oportunidad})
+	return {
+		"visitas": por_fecha(
+			{
+				"name": v.name,
+				"fecha": v.fecha,
+				"asesor": asesor(v),
+				"tipo": v.tipo,
+				"origen": v.origen,
+				"empresa": v.empresa,
+				"comentario": _texto(v.comentario),
+				"pidio_cotizacion": v.pidio_cotizacion,
+				"cliente_compro": v.cliente_compro,
+				"objetivo": v.objetivo,
+				"resultado": v.resultado,
+				"seguimiento": v.seguimiento,
+				"proximos_pasos": _texto(v.proximos_pasos),
+			}
+			for v in docs["visitas"]
+		),
+		"test_drives": por_fecha(
+			{
+				"name": x.name,
+				"fecha": x.fecha,
+				"asesor": asesor(x),
+				"cliente": x.cliente,
+				"estado": x.status,
+				"cotizacion": x.cotizacion,
+			}
+			for x in docs["test_drives"]
+		),
+		"leads": por_fecha(
+			{
+				"name": x.name,
+				"fecha": x.fecha,
+				"asesor": asesor(x),
+				"nombre": x.nombre,
+				"empresa": x.empresa,
+				"estado": x.status,
+				"origen": x.origen,
+			}
+			for x in docs["leads"]
+		),
+		"actividades": por_fecha(
+			{
+				"name": x.name,
+				"fecha": x.fecha,
+				"asesor": asesor(x),
+				"oportunidad": x.oportunidad,
+				"cliente": clientes.get(x.oportunidad, ""),
+				"tipo": x.tipo,
+				"comentario": _texto(x.comentario),
+				"proximo_contacto": x.proximo_contacto,
+			}
+			for x in docs["actividades"]
+		),
 	}
 
 
@@ -130,7 +246,7 @@ def _por_valor(lista, campo) -> list[dict]:
 	for x in lista:
 		grupos[x.get(campo) or SIN_DATO].append(x)
 	return sorted(
-		({"valor": valor, **_grupo(filas)} for valor, filas in grupos.items()), key=lambda g: (-g["cantidad"], g["valor"])
+		({"valor": valor, **_grupo(docs)} for valor, docs in grupos.items()), key=lambda g: (-g["cantidad"], g["valor"])
 	)
 
 

@@ -128,6 +128,8 @@ class TestConstruir(FrappeTestCase):
 		self.assertNotIn("meta", ana["metricas"]["prospecciones"])
 		self.assertIn("estado", ana["metricas"]["visitas"])
 		self.assertEqual(r["mes_anterior"], "2026-11")
+		# El detalle de abajo trae todos los documentos, con el nombre del asesor.
+		self.assertEqual({x["asesor"] for x in r["filas"]["visitas"]}, {"Ana", "Beto"})
 
 	def test_el_asesor_solo_ve_su_tarjeta(self):
 		asesor = Asesor("EMP-A", "Ana", "a@x", {SP_RETAIL: RETAIL})
@@ -138,3 +140,34 @@ class TestConstruir(FrappeTestCase):
 			r = actividad.construir(TABLERO, _ctx(), [asesor], vista_tienda=False)["actividad"]
 		self.assertEqual([t["nombre"] for t in r["tarjetas"]], ["Ana"])
 		self.assertEqual(r["tarjetas"][0]["metricas"]["visitas"]["nombres"], ["VL-1", "VL-2", "VL-3"])
+
+
+class TestFilas(FrappeTestCase):
+	"""Detalle de documentos que se muestra bajo las tarjetas."""
+
+	def test_filas_con_asesor_cliente_y_orden_por_fecha(self):
+		docs = _docs()
+		docs["actividades"] = [
+			_d(name="OA-1", usuario="a@x", tipo="Llamada", fecha="2026-12-02 10:00:00", oportunidad="OPP-1", comentario="<p>Llamé  al cliente</p>"),
+			_d(name="OA-2", usuario="b@x", tipo="Chat", fecha="2026-12-05 09:00:00", oportunidad=None, comentario="x" * 300),
+		]
+		with patch("frappe.get_all", return_value=[_d(name="OPP-1", customer_name="Cliente Uno", party_name="CUST-1")]) as ga:
+			f = actividad.filas(docs, {"a@x": "Ana", "b@x": "Beto"})
+		# Solo se consulta el cliente de las oportunidades ligadas.
+		self.assertEqual(ga.call_args.kwargs["filters"], {"name": ["in", ["OPP-1"]]})
+		oa2, oa1 = f["actividades"]
+		self.assertEqual((oa1["name"], oa1["asesor"], oa1["cliente"], oa1["comentario"]), ("OA-1", "Ana", "Cliente Uno", "Llamé al cliente"))
+		self.assertEqual((oa2["asesor"], oa2["cliente"]), ("Beto", ""))
+		self.assertEqual(len(oa2["comentario"]), actividad.LARGO_TEXTO)
+		self.assertTrue(oa2["comentario"].endswith("…"))
+
+	def test_cada_numero_de_las_tarjetas_tiene_sus_filas(self):
+		docs = _docs()
+		f = actividad.filas(docs, {})
+		m = actividad.metricas(["a@x", "b@x"], docs, HOY)
+		por_tipo = {"visitas": "visitas", "prospecciones": "visitas", "test_drives": "test_drives", "leads": "leads", "actividades": "actividades"}
+		for clave, origen in por_tipo.items():
+			nombres = {x["name"] for x in f[origen]}
+			self.assertLessEqual(set(m[clave]["nombres"]), nombres, clave)
+		# Sin nombre de empleado, queda el usuario.
+		self.assertIn(f["leads"][0]["asesor"], ("a@x", "b@x"))
