@@ -205,6 +205,8 @@ class TableroProyectos extends BaseProyectos {
 			.llamar(API_PROYECTOS + "get_actividad", this.args(), { freeze: true, mensaje: __("Calculando actividad…") })
 			.then((a) => {
 				this.actividad = a;
+				// Otro mes u otro asesor: conserva la métrica elegida, sin su filtro.
+				if (this.estado.act) Object.assign(this.estado.act, { i: 0, sub: "" });
 				this.pintar_actividad();
 			});
 	}
