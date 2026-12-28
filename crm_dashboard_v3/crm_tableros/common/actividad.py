@@ -287,5 +287,5 @@ def _tarjeta(nombre, empleado, usuarios, docs, docs_ant, meta: dict, ctx) -> dic
 		if clave in meta:
 			m["meta"] = meta[clave]
 			m["porcentaje"] = round(m["cantidad"] / meta[clave] * 100) if meta[clave] else None
-			m["estado"] = ritmo(m["cantidad"], meta[clave], ctx.fraccion_del_mes)
+			m["estado"] = ritmo(m["cantidad"], meta[clave], ctx.fraccion_del_mes, ctx.dias_transcurridos)
 	return {"nombre": nombre, "empleado": empleado, "es_tienda": empleado is None, "metricas": actual}

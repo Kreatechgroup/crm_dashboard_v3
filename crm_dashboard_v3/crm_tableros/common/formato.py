@@ -23,7 +23,11 @@ SEMAFORO = {
 	"verde": _("Verde"),
 	"amarillo": _("Amarillo"),
 	"rojo": _("Rojo"),
+	"gris": _("Inicio de mes"),
 }
+
+# Primeros días del mes: el avance aún no dice nada, así que no se marca en amarillo ni rojo.
+DIAS_INICIO_DE_MES = 5
 
 
 def etiqueta_mes(fecha) -> str:
@@ -59,8 +63,11 @@ def estado(clave: str, texto: str) -> dict:
 	return {"clave": clave, "color": SEMAFORO[clave], "texto": texto}
 
 
-def ritmo(facturado: float, meta: float, fraccion_del_mes: float) -> dict:
-	"""Estado de avance contra la meta, comparado con el ritmo esperado a la fecha (como el mockup)."""
+def ritmo(facturado: float, meta: float, fraccion_del_mes: float, dias_transcurridos: int | None = None) -> dict:
+	"""Estado de avance contra la meta, comparado con el ritmo esperado a la fecha (como el mockup).
+
+	En los primeros ``DIAS_INICIO_DE_MES`` días, quien va bajo el ritmo queda en gris
+	(«Inicio de mes») en vez de amarillo o rojo."""
 	avance = facturado / meta if meta > 0 else 0
 	pct = round(avance * 100)
 	if meta <= 0:
@@ -69,6 +76,8 @@ def ritmo(facturado: float, meta: float, fraccion_del_mes: float) -> dict:
 		return estado("verde", _("Llegó a meta"))
 	if avance >= fraccion_del_mes:
 		return estado("verde", _("En ritmo · {0}% de cumplimiento").format(pct))
+	if dias_transcurridos is not None and dias_transcurridos <= DIAS_INICIO_DE_MES:
+		return estado("gris", _("Inicio de mes · {0}% de cumplimiento").format(pct))
 	if avance >= fraccion_del_mes * 0.8:
 		return estado("amarillo", _("Atención · {0}% de cumplimiento").format(pct))
 	return estado("rojo", _("No ha llegado a la meta · {0}% de cumplimiento").format(pct))

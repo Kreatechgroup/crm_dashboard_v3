@@ -253,8 +253,22 @@ class TestMontosYFormato(FrappeTestCase):
 		self.assertTrue(formato.ritmo(10, 100, 0.5)["texto"].startswith("No ha llegado a la meta"))
 		self.assertEqual(formato.ritmo(10, 100, 0.5)["color"], "Rojo")
 
+	def test_ritmo_a_inicio_de_mes_queda_en_gris(self):
+		# Día 1 a 5: bajo el ritmo es gris con su porcentaje; en ritmo sigue verde.
+		inicio = formato.ritmo(0, 70, 1 / 31, dias_transcurridos=1)
+		self.assertEqual(inicio["clave"], "gris")
+		self.assertEqual(inicio["texto"], "Inicio de mes · 0% de cumplimiento")
+		self.assertEqual(formato.ritmo(1, 100, 5 / 31, dias_transcurridos=5)["clave"], "gris")
+		self.assertEqual(formato.ritmo(20, 100, 5 / 31, dias_transcurridos=5)["clave"], "verde")
+		# Desde el día 6 vuelve el semáforo normal.
+		self.assertEqual(formato.ritmo(1, 100, 6 / 31, dias_transcurridos=6)["clave"], "rojo")
+		self.assertEqual(formato.ritmo(0, 0, 1 / 31, dias_transcurridos=1)["texto"], "Sin meta registrada")
+
 	def test_fraccion_del_mes(self):
 		ctx = Contexto("u", "n", date(2026, 10, 1), date(2026, 10, 31), date(2026, 10, 31))
 		self.assertEqual(ctx.fraccion_del_mes, 1)
 		ctx.hoy = date(2026, 12, 5)
 		self.assertEqual(ctx.fraccion_del_mes, 1)
+		self.assertEqual(ctx.dias_transcurridos, 31)
+		ctx.hoy = date(2026, 10, 3)
+		self.assertEqual(ctx.dias_transcurridos, 3)

@@ -242,7 +242,7 @@ def _indicadores(grupo, ventas_asesores, ctx, de_tienda: list | None = None) -> 
 			"facturas": facturas,
 			"filas": sorted(filas, key=lambda x: -x["monto"]),
 			"por_modelo": por_modelo,
-			"ritmo": ritmo(facturado, meta, ctx.fraccion_del_mes),
+			"ritmo": ritmo(facturado, meta, ctx.fraccion_del_mes, ctx.dias_transcurridos),
 			"ritmo_esperado": round(ctx.fraccion_del_mes * 100),
 		},
 		"pronostico": {

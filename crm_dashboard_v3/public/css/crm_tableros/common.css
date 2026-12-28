@@ -564,6 +564,7 @@
 .crm-kpi-ritmo-verde { --crm-kpi-color: var(--crm-ganada); }
 .crm-kpi-ritmo-amarillo { --crm-kpi-color: var(--crm-ambar-2); }
 .crm-kpi-ritmo-rojo { --crm-kpi-color: var(--crm-rojo); }
+.crm-kpi-ritmo-gris { --crm-kpi-color: var(--crm-muted-2); }
 /* · Mi día: la cabecera de cada grupo con el fondo suave de su tono (el de su pastilla). */
 .crm-grupo[class*="crm-grupo-"] > .crm-grupo-cab { padding: 6px var(--crm-esp-2); border-radius: var(--crm-radio-md); }
 .crm-grupo-rojo > .crm-grupo-cab { background: var(--crm-rojo-suave); }

@@ -96,6 +96,11 @@ class Contexto:
 	def dia_de_corte(self) -> date:
 		return min(self.hoy, self.hasta)
 
+	@property
+	def dias_transcurridos(self) -> int:
+		"""Días del periodo hasta hoy, contando el de hoy (todos para meses cerrados)."""
+		return max(0, (self.dia_de_corte - self.desde).days + 1)
+
 	def como_asesor(self) -> Asesor:
 		return Asesor(
 			self.empleado,

@@ -208,7 +208,16 @@ class TableroRetail extends BaseRetail {
 			: __("Ventas propias del jefe de tienda; la meta está en la tienda.");
 		const proy_titulo = !tienda && propio ? __("Si sigo así cierro en") : __("Al ritmo actual cierra en");
 		const proy_valor = con_meta ? `${k.proyeccion_porcentaje}%` : this.dinero(k.proyeccion);
-		const proy_clave = !con_meta ? "" : k.proyeccion_porcentaje >= 100 ? "verde" : k.proyeccion_porcentaje >= 80 ? "amarillo" : "rojo";
+		// A inicio de mes la proyección queda en gris, igual que la meta (formato.ritmo).
+		const proy_clave = !con_meta
+			? ""
+			: k.estado.clave === "gris"
+			? "gris"
+			: k.proyeccion_porcentaje >= 100
+			? "verde"
+			: k.proyeccion_porcentaje >= 80
+			? "amarillo"
+			: "rojo";
 		const proy_tono = { verde: "crm-ret-verde", amarillo: "crm-ret-ambar", rojo: "crm-ret-rojo" }[proy_clave] || "";
 		const proy_nota = !con_meta
 			? __("proyección de sus ventas")
