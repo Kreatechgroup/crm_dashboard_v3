@@ -1032,3 +1032,11 @@ button.crm-kpi-valor:hover,
 .crm-act-botones { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .crm-act-texto { display: block; max-width: 420px; white-space: normal; color: var(--crm-texto-2); }
 .crm-act-vencido { color: var(--crm-rojo-tx); font-weight: 600; }
+/* · Actividad: cada tarjeta con su color fijo (franja y barra), como los indicadores del
+     embudo. El ritmo contra la meta lo dice su pastilla (verde / amarillo / rojo con texto). */
+.crm-act-visitas { --crm-kpi-color: #7c3aed; }
+.crm-act-prospecciones { --crm-kpi-color: #2563eb; }
+.crm-act-test_drives { --crm-kpi-color: #059669; }
+.crm-act-leads { --crm-kpi-color: #d97706; }
+.crm-act-actividades { --crm-kpi-color: #0891b2; }
+.crm-act-card .crm-barra-avance { background: var(--crm-kpi-color); }

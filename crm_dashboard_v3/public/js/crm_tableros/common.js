@@ -1087,7 +1087,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			}
 			const avance = con_meta && m.meta ? Math.min(100, Math.round((m.cantidad / m.meta) * 100)) : 0;
 			return `
-				<div class="crm-card crm-act-card ${elegida ? "crm-act-sel" : ""} ${con_meta && m.estado ? "crm-kpi-ritmo-" + this.e(m.estado.clave) : ""}"
+				<div class="crm-card crm-act-card crm-act-${def.clave} ${elegida ? "crm-act-sel" : ""}"
 					data-ref="${i}:${def.clave}">
 					<div class="crm-kpi-titulo">${boton(def.titulo, "", "crm-act-titulo")}</div>
 					<div class="crm-kpi-fila">
