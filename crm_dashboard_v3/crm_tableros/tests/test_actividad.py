@@ -93,14 +93,15 @@ class TestMetricas(FrappeTestCase):
 
 
 class TestMetasDeActividad(FrappeTestCase):
-	def test_vale_la_meta_abierta_mas_reciente_de_la_tienda_del_tablero(self):
+	def test_vale_la_meta_abierta_mas_reciente_de_la_empresa_del_tablero(self):
 		vieja = _d(name="M-1", asesor=SP_RETAIL, valor_deseado=90, date_from=date(2024, 3, 1), date_to=None)
 		nueva = _d(name="M-2", asesor=SP_RETAIL, valor_deseado=70, date_from=date(2026, 1, 1), date_to=None)
 		with patch.object(metas, "metas_vigentes", return_value=[nueva, vieja]) as mv:
 			r = actividad.metas_de_actividad(TABLERO, [SP_RETAIL, SP_PROYECTOS], _ctx())
 		self.assertEqual(r, {"visitas": 70, "test_drives": 70, "leads": 70, "actividades": 70})
-		# Se filtra por la empresa y la tienda del tablero (no las de Grupo Creative).
-		self.assertEqual(mv.call_args.args[-2:], ("Umob S.A.", PLUS))
+		# Se filtra por la empresa (no las de Grupo Creative), no por la tienda escrita en la meta.
+		self.assertEqual(mv.call_args.args[-1], "Umob S.A.")
+		self.assertNotIn("establecimiento", mv.call_args.kwargs)
 		self.assertEqual([tipo for _clave, tipo in TABLERO.metas_actividad], ["Visit Log", "Test Drive", "Lead", "Opportunity Activity"])
 
 

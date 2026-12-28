@@ -223,13 +223,15 @@ def filas(docs: dict, nombre_de: dict[str, str]) -> dict[str, list[dict]]:
 
 
 def metas_de_actividad(t, sales_persons: list[str], ctx) -> dict[str, float]:
-	"""Métrica -> meta del mes de los Sales Person del asesor en la empresa y tienda del tablero.
+	"""Métrica -> meta del mes de los Sales Person del asesor en la empresa del tablero.
 
+	No se filtra por el establecimiento escrito en la meta: el Sales Person ya es de la tienda,
+	y en Abito muchas metas de actividad lo traen vacío o con otra tienda (Nogales).
 	Si un Sales Person tiene varias metas abiertas del mismo tipo, vale la de fecha de inicio
 	más reciente (las viejas sin fecha de fin no se suman)."""
 	resultado = {}
 	for clave, tipo in t.metas_actividad:
-		vigentes = metas.metas_vigentes(sales_persons, tipo, ctx.desde, ctx.hasta, ctx.company, ctx.establecimiento)
+		vigentes = metas.metas_vigentes(sales_persons, tipo, ctx.desde, ctx.hasta, ctx.company)
 		ultima = {}
 		for m in sorted(vigentes, key=lambda x: getdate(x.date_from)):
 			ultima[m.asesor] = flt(m.valor_deseado)

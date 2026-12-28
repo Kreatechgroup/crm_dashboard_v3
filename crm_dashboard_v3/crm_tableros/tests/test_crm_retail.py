@@ -674,6 +674,20 @@ class TestDatosRealesDelSitio(FrappeTestCase):
 		meta = actividad.metas_de_actividad(TABLERO, [MARIELOS_SP], ctx)
 		self.assertTrue({"visitas", "test_drives", "leads", "actividades"} <= set(meta))
 
+	def test_metas_de_actividad_de_panama_sin_tienda_en_la_meta(self):
+		"""En Abito PA las metas de actividad no traen establecimiento: igual cuentan."""
+		sp = "Asesor Retail PA Tania Ivonne Reyes Robles"
+		if not frappe.db.exists("Tabla de metas", {"asesor": sp, "tipo_de_meta": "Visit Log", "docstatus": 1, "disabled": 0}):
+			self.skipTest("El sitio no tiene metas de actividad de Tania Reyes.")
+		ctx = _ctx(
+			desde=date(2026, 11, 1),
+			hasta=date(2026, 11, 30),
+			company="Grupo Creative, S.A. / Panamá",
+			establecimiento=ABITO_PA,
+			sales_persons={sp: RETAIL},
+		)
+		self.assertGreater(actividad.metas_de_actividad(TABLERO, [sp], ctx)["visitas"], 0)
+
 
 class TestActividadRetail(FrappeTestCase):
 	def test_usa_las_metas_de_actividad_como_proyectos(self):
