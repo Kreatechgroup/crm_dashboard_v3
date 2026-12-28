@@ -206,7 +206,7 @@ class TableroProyectos extends BaseProyectos {
 			.then((a) => {
 				this.actividad = a;
 				// Otro mes u otro asesor: conserva la métrica elegida, sin su filtro.
-				if (this.estado.act) Object.assign(this.estado.act, { i: 0, sub: "" });
+				if (this.estado.act) Object.assign(this.estado.act, { i: 0, sub: "", ampliada: false });
 				this.pintar_actividad();
 			});
 	}

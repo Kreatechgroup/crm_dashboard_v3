@@ -9,6 +9,9 @@ crm_tableros.dinero = (monto, moneda) => format_currency(monto || 0, moneda, 2);
 
 crm_tableros.plural = (n, singular, plural) => `${n} ${n === 1 ? singular : plural}`;
 
+// Documentos de la tabla de «Actividad» antes de «Ver más».
+crm_tableros.FILAS_ACTIVIDAD = 15;
+
 // Lista larga mostrada por partes: las primeras `limite` en el orden recibido y el resto
 // detrás de «Ver más». Si solo sobran `holgura` o menos, se muestran todas (no tiene
 // sentido un «Ver 1 más»). Las que cumplen `fijar` (p. ej. la tarjeta abierta en el panel)
@@ -1142,6 +1145,7 @@ crm_tableros.VistasDelMes = (Base) =>
 			const grupo = this.grupo_actividad(m, sel.sub);
 			const nombres = new Set(grupo.nombres);
 			const filas = (datos.filas[def.filas] || []).filter((x) => nombres.has(x.name));
+			const corte = crm_tableros.cortar_lista(filas, { limite: crm_tableros.FILAS_ACTIVIDAD, holgura: 0, ampliada: !!sel.ampliada });
 			const hoy = frappe.datetime.get_today();
 			const doc = (x) =>
 				`<a class="crm-doc crm-doc-op" target="_blank" rel="noopener" href="/app/${frappe.router.slug(def.doctype)}/${encodeURIComponent(x.name)}">${this.e(x.name)}</a>`;
@@ -1228,9 +1232,16 @@ crm_tableros.VistasDelMes = (Base) =>
 								<table class="crm-tabla crm-tabla-docs">
 									<caption class="crm-sr">${this.e(titulo)}</caption>
 									<thead><tr>${todas.map((c) => `<th class="${c.clase}">${this.e(c.titulo)}</th>`).join("")}</tr></thead>
-									<tbody>${filas.map((x) => `<tr>${todas.map((c) => `<td class="${c.clase}">${c.celda(x)}</td>`).join("")}</tr>`).join("")}</tbody>
+									<tbody>${corte.visibles.map((x) => `<tr>${todas.map((c) => `<td class="${c.clase}">${c.celda(x)}</td>`).join("")}</tr>`).join("")}</tbody>
 								</table>
-							</div>`
+							</div>
+							${
+								corte.cortable
+									? `<button type="button" class="crm-columna-mas crm-mt-8" data-accion="act-ver-mas" aria-expanded="${!!sel.ampliada}">
+										<span>${this.e(sel.ampliada ? __("Ver menos") : __("Ver {0} más", [corte.ocultas.length]))}<span class="crm-sr"> · ${this.e(titulo)}</span></span>
+									</button>`
+									: ""
+							}`
 							: `<p class="crm-sub crm-mt-8">${this.e(__("Sin registros este mes."))}</p>`
 					}
 				</div>`;
@@ -1292,6 +1303,14 @@ crm_tableros.VistasDelMes = (Base) =>
 						this.pintar_consolidado();
 					},
 					"act-detalle": () => this.elegir_actividad($t.attr("data-ref"), $t.attr("data-bajar")),
+					"act-ver-mas": () => {
+						const sel = this.seleccion_actividad();
+						sel.ampliada = !sel.ampliada;
+						this.pintar_actividad();
+						const $d = this.$body.find(".crm-act-detalle");
+						if (sel.ampliada) $d.find(".crm-columna-mas")[0]?.focus({ preventScroll: true });
+						else if ($d.length) $d[0].scrollIntoView({ behavior: "smooth", block: "start" });
+					},
 					"act-erp": () => {
 						const sel = this.seleccion_actividad();
 						const m = this.actividad.actividad.tarjetas[sel.i].metricas[sel.clave];
