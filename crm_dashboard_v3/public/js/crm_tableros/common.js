@@ -1223,7 +1223,7 @@ crm_tableros.VistasDelMes = (Base) =>
 										<button type="button" class="crm-boton-texto" data-accion="act-detalle" data-ref="${sel.i}:${sel.clave}">${__("Quitar filtro")}</button>`
 									: ""
 							}
-							<button type="button" class="crm-boton-texto" data-accion="act-erp">${__("Abrir en ERPNext")}</button>
+							<button type="button" class="crm-boton-texto" data-accion="act-erp">${__("Ver lista completa")}</button>
 						</div>
 					</div>
 					${
