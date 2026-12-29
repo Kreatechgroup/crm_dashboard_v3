@@ -287,7 +287,7 @@ def proyeccion(facturado: float, ctx) -> float:
 def estado_de(facturado: float, meta: float, ctx, ventas_propias: bool = False) -> dict:
 	if ventas_propias:
 		return {"clave": None, "color": None, "texto": _("Ventas propias · sin meta individual")}
-	return ritmo(facturado, meta, ctx.fraccion_del_mes)
+	return ritmo(facturado, meta, ctx.fraccion_del_mes, ctx.dias_transcurridos)
 
 
 def _embudo(visitas: list) -> dict:

@@ -92,10 +92,12 @@ class TableroRetail extends BaseRetail {
 	antes_de_cargar() {
 		this.historico = null;
 		this.consolidado = null;
+		this.actividad = null;
 	}
 
 	despues_de_cargar() {
 		if (this.estado.vista === "consolidado") this.cargar_consolidado();
+		else if (this.estado.vista === "actividad") this.cargar_actividad();
 		else this.cargar_historico();
 		const p = this.estado.panel;
 		if (p && p.tipo === "cotizacion") this.abrir_cotizacion(p.name);
@@ -114,6 +116,7 @@ class TableroRetail extends BaseRetail {
 		const vistas = [
 			["dia", this.datos.es_jefe && !this.datos.asesor ? __("Tienda") : __("Mi día")],
 			["consolidado", __("Consolidado por asesor")],
+			["actividad", __("Actividad")],
 		]
 			.map(
 				([k, label]) =>
@@ -122,7 +125,11 @@ class TableroRetail extends BaseRetail {
 			)
 			.join("");
 		const cuerpo =
-			this.estado.vista === "consolidado" ? `<section class="crm-consolidado crm-card">${this.html_cargando()}</section>` : this.html_vista_dia();
+			this.estado.vista === "consolidado"
+				? `<section class="crm-consolidado crm-card">${this.html_cargando()}</section>`
+				: this.estado.vista === "actividad"
+				? `<section class="crm-actividad crm-card">${this.html_cargando()}</section>`
+				: this.html_vista_dia();
 		return `
 			<div role="tablist" aria-label="${__("Vistas del tablero")}" class="crm-vistas">${vistas}</div>
 			${this.html_ver()}
@@ -132,6 +139,8 @@ class TableroRetail extends BaseRetail {
 	despues_de_pintar() {
 		if (this.estado.vista === "consolidado") {
 			if (this.consolidado) this.pintar_consolidado();
+		} else if (this.estado.vista === "actividad") {
+			if (this.actividad) this.pintar_actividad();
 		} else {
 			this.pintar_panel();
 		}
@@ -149,6 +158,17 @@ class TableroRetail extends BaseRetail {
 			this.consolidado = c;
 			this.pintar_consolidado();
 		});
+	}
+
+	cargar_actividad() {
+		return crm_tableros
+			.llamar(API_RETAIL + "get_actividad", this.args(), { freeze: true, mensaje: __("Calculando actividad…") })
+			.then((a) => {
+				this.actividad = a;
+				// Otro mes u otro asesor: conserva la métrica elegida, sin su filtro.
+				if (this.estado.act) Object.assign(this.estado.act, { i: 0, sub: "", ampliada: false });
+				this.pintar_actividad();
+			});
 	}
 
 	// Si la primera carga o el pintado fallan, el aviso en lugar de una página en blanco.
@@ -208,7 +228,16 @@ class TableroRetail extends BaseRetail {
 			: __("Ventas propias del jefe de tienda; la meta está en la tienda.");
 		const proy_titulo = !tienda && propio ? __("Si sigo así cierro en") : __("Al ritmo actual cierra en");
 		const proy_valor = con_meta ? `${k.proyeccion_porcentaje}%` : this.dinero(k.proyeccion);
-		const proy_clave = !con_meta ? "" : k.proyeccion_porcentaje >= 100 ? "verde" : k.proyeccion_porcentaje >= 80 ? "amarillo" : "rojo";
+		// A inicio de mes la proyección queda en gris, igual que la meta (formato.ritmo).
+		const proy_clave = !con_meta
+			? ""
+			: k.estado.clave === "gris"
+			? "gris"
+			: k.proyeccion_porcentaje >= 100
+			? "verde"
+			: k.proyeccion_porcentaje >= 80
+			? "amarillo"
+			: "rojo";
 		const proy_tono = { verde: "crm-ret-verde", amarillo: "crm-ret-ambar", rojo: "crm-ret-rojo" }[proy_clave] || "";
 		const proy_nota = !con_meta
 			? __("proyección de sus ventas")
@@ -906,6 +935,7 @@ class TableroRetail extends BaseRetail {
 				this.estado.vista = valor;
 				this.pintar();
 				if (valor === "consolidado" && !this.consolidado) this.cargar_consolidado();
+				if (valor === "actividad" && !this.actividad) this.cargar_actividad();
 				if (valor === "dia" && !this.historico) this.cargar_historico();
 			},
 			erp: () => crm_tableros.abrir_lista($t.attr("data-doctype"), this.nombres_de_vistas($t.attr("data-nombres")) || []),

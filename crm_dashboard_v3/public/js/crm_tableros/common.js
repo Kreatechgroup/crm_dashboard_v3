@@ -9,6 +9,9 @@ crm_tableros.dinero = (monto, moneda) => format_currency(monto || 0, moneda, 2);
 
 crm_tableros.plural = (n, singular, plural) => `${n} ${n === 1 ? singular : plural}`;
 
+// Documentos de la tabla de «Actividad» antes de «Ver más».
+crm_tableros.FILAS_ACTIVIDAD = 15;
+
 // Lista larga mostrada por partes: las primeras `limite` en el orden recibido y el resto
 // detrás de «Ver más». Si solo sobran `holgura` o menos, se muestran todas (no tiene
 // sentido un «Ver 1 más»). Las que cumplen `fijar` (p. ej. la tarjeta abierta en el panel)
@@ -393,6 +396,11 @@ crm_tableros.TableroBase = class TableroBase {
 				this.al_cambiar_alcance();
 				this.cargar();
 			} else this.accion(nombre, $t);
+		});
+		// Toda la tarjeta de «Actividad» elige su métrica (sus botones ya lo hacen por su cuenta).
+		this.$body.on("click", ".crm-act-card", (ev) => {
+			if ($(ev.target).closest("button, a").length) return;
+			this.elegir_actividad($(ev.currentTarget).attr("data-ref"));
 		});
 		this.$body.on("change", "[data-cambio]", (ev) => {
 			const $t = $(ev.currentTarget);
@@ -978,6 +986,277 @@ crm_tableros.VistasDelMes = (Base) =>
 		}
 
 
+		// ------------------------------------------------------------------
+		// Actividad del mes (common/actividad.py): visitas, prospecciones, test drives, leads
+		// y actividades contra sus metas de la Tabla de metas.
+		// ------------------------------------------------------------------
+
+		pintar_actividad() {
+			this.$body.find(".crm-actividad").html(this.html_actividad());
+		}
+
+		metricas_actividad() {
+			return [
+				{ clave: "visitas", titulo: __("Visitas (Visit Log)"), doctype: "Visit Log", filas: "visitas", unidad: [__("visita"), __("visitas")] },
+				{ clave: "prospecciones", titulo: __("Prospecciones"), doctype: "Visit Log", filas: "visitas", unidad: [__("prospección"), __("prospecciones")] },
+				{ clave: "test_drives", titulo: __("Test drives"), doctype: "Test Drive", filas: "test_drives", unidad: [__("test drive"), __("test drives")] },
+				{ clave: "leads", titulo: __("Leads"), doctype: "Lead", filas: "leads", unidad: [__("lead"), __("leads")] },
+				{ clave: "actividades", titulo: __("Actividades de oportunidades"), doctype: "Opportunity Activity", filas: "actividades", unidad: [__("actividad"), __("actividades")] },
+			];
+		}
+
+		// Métrica cuyo detalle se ve bajo las tarjetas: tarjeta i (0 = la de arriba; en la tienda,
+		// 1.. = cada asesor de la tabla), métrica y subgrupo opcional ("showroom", "por_tipo:2"…).
+		seleccion_actividad() {
+			const tarjetas = this.actividad.actividad.tarjetas;
+			const sel = this.estado.act || {};
+			const def = this.metricas_actividad().find((d) => d.clave === sel.clave);
+			if (!def || !(sel.i < tarjetas.length) || (sel.sub && !this.grupo_actividad(tarjetas[sel.i].metricas[sel.clave], sel.sub))) {
+				this.estado.act = { i: 0, clave: "visitas", sub: "" };
+			}
+			return this.estado.act;
+		}
+
+		grupo_actividad(m, sub) {
+			if (!sub) return m;
+			const [campo, j] = sub.split(":");
+			return j !== undefined ? (m[campo] || [])[Number(j)] : m[campo];
+		}
+
+		texto_subgrupo_actividad(m, sub) {
+			const [campo, j] = sub.split(":");
+			if (j !== undefined) return m[campo][Number(j)].valor;
+			return {
+				showroom: __("Showroom"),
+				cotizaron: __("Pidieron cotización"),
+				compraron: __("Compraron"),
+				seguimiento_pasado: __("Con fecha de seguimiento ya pasada"),
+			}[campo];
+		}
+
+		html_actividad() {
+			const act = this.actividad;
+			if (!act || act.mensaje) return "";
+			const datos = act.actividad;
+			const [principal, ...asesores] = datos.tarjetas;
+			const nota = __(
+				"Del mes de {0}, contra las metas mensuales de la Tabla de metas (Visit Log, Test Drive, Lead y Opportunity Activity). Visitas = Visit Log enviados que atendió el asesor (showroom y prospección, sin los de prueba). Test drives = enviados del asesor responsable, sin cancelados ni denegados. Leads = creados con el asesor como dueño. Actividades = las que registró en sus oportunidades. Toca una tarjeta o uno de sus números para ver abajo sus documentos.",
+				[this.mes_en_texto()]
+			);
+			return `
+				<div class="crm-cons-cab">
+					<div>
+						<h2 class="crm-con-ayuda">${this.e(principal.es_tienda ? __("Actividad de toda la tienda") : __("Actividad de {0}", [principal.nombre]))}${this.ayuda(nota)}</h2>
+						<p class="crm-sub crm-sub-pegado">${this.e(__("{0} · comparada con el mes anterior", [this.mes_en_texto()]))}</p>
+					</div>
+				</div>
+				<section class="crm-kpis" aria-label="${__("Actividad del mes")}">
+					${this.metricas_actividad().map((m) => this.html_metrica_actividad(principal, 0, m)).join("")}
+				</section>
+				${datos.vista_tienda && asesores.length ? this.html_actividad_por_asesor(asesores) : ""}
+				${this.html_actividad_detalle()}`;
+		}
+
+		html_metrica_actividad(tarjeta, i, def) {
+			const m = tarjeta.metricas[def.clave];
+			const sel = this.seleccion_actividad();
+			const elegida = sel.i === i && sel.clave === def.clave;
+			const boton = (texto, sub, clase = "crm-boton-texto") =>
+				`<button type="button" class="${clase}" data-accion="act-detalle" data-ref="${i}:${def.clave}${sub}"
+					aria-pressed="${elegida && sel.sub === sub.slice(1)}">${this.e(texto)}</button>`;
+			const con_meta = m.meta !== undefined;
+			const desglose = (lista, campo) =>
+				lista.length ? lista.map((g, j) => boton(__("{0}: {1}", [g.valor, g.cantidad]), `:${campo}:${j}`)).join(" · ") : `<span class="crm-sub">${__("Sin registros")}</span>`;
+			let detalle = "";
+			if (def.clave === "visitas") {
+				detalle = [
+					boton(__("Showroom: {0}", [m.showroom.cantidad]), ":showroom"),
+					boton(__("Pidieron cotización: {0}", [m.cotizaron.cantidad]), ":cotizaron"),
+					boton(__("Compraron: {0}", [m.compraron.cantidad]), ":compraron"),
+				].join(" · ");
+			} else if (def.clave === "prospecciones") {
+				detalle =
+					desglose(m.por_resultado, "por_resultado") +
+					(m.seguimiento_pasado.cantidad
+						? `<div class="crm-aviso-mal">${boton(__("{0} con fecha de seguimiento ya pasada", [m.seguimiento_pasado.cantidad]), ":seguimiento_pasado")}</div>`
+						: "");
+			} else if (def.clave === "actividades") {
+				detalle = desglose(m.por_tipo, "por_tipo");
+			} else {
+				detalle = desglose(m.por_estado, "por_estado");
+			}
+			const avance = con_meta && m.meta ? Math.min(100, Math.round((m.cantidad / m.meta) * 100)) : 0;
+			return `
+				<div class="crm-card crm-act-card crm-act-${def.clave} ${elegida ? "crm-act-sel" : ""}"
+					data-ref="${i}:${def.clave}">
+					<div class="crm-kpi-titulo">${boton(def.titulo, "", "crm-act-titulo")}</div>
+					<div class="crm-kpi-fila">
+						${boton(String(m.cantidad), "", "crm-kpi-valor")}
+						${con_meta && m.meta ? `<span class="crm-kpi-de">${__("de")} ${this.e(m.meta)}</span>` : ""}
+						${con_meta && m.estado ? this.tag(m.estado, m.estado.texto, true) : ""}
+					</div>
+					${
+						con_meta && m.meta
+							? `<div class="crm-barra" role="img" aria-label="${this.e(__("{0}% de la meta", [m.porcentaje]))}"><div class="crm-barra-avance" style="width:${avance}%"></div></div>`
+							: ""
+					}
+					<div class="crm-kpi-pie">${this.e(
+						(con_meta ? "" : __("Sin tipo de meta en la Tabla de metas") + " · ") + __("Mes anterior: {0}", [m.anterior])
+					)}</div>
+					<div class="crm-kpi-pie">${detalle}</div>
+				</div>`;
+		}
+
+		html_actividad_por_asesor(asesores) {
+			const defs = this.metricas_actividad();
+			const sel = this.seleccion_actividad();
+			const celda = (t, i, def) => {
+				const m = t.metricas[def.clave];
+				const elegida = sel.i === i && sel.clave === def.clave;
+				const meta = m.meta ? __("de {0} · {1}%", [m.meta, m.porcentaje]) : m.meta === undefined ? "" : __("sin meta");
+				return `<td class="crm-der">
+					<button type="button" class="crm-enlace ${elegida ? "crm-act-celda-sel" : ""}" data-accion="act-detalle" data-ref="${i}:${def.clave}"
+						data-bajar="1" aria-pressed="${elegida}" title="${this.e(__("Ver el detalle abajo"))}">${this.e(m.cantidad)}</button>
+					<span class="crm-sub">${this.e(meta)}</span>
+					${m.estado ? this.tag(m.estado, m.estado.color, true) : ""}
+				</td>`;
+			};
+			return `
+				<div class="crm-scroll crm-mt-8">
+					<table class="crm-tabla">
+						<caption class="crm-sr">${__("Actividad del mes por asesor")}</caption>
+						<thead><tr><th class="crm-izq">${__("Asesor")}</th>${defs.map((d) => `<th class="crm-der">${this.e(d.titulo)}</th>`).join("")}</tr></thead>
+						<tbody>
+							${asesores
+								.map((t, k) => `<tr><td class="crm-izq">${this.e(t.nombre)}</td>${defs.map((d) => celda(t, k + 1, d)).join("")}</tr>`)
+								.join("")}
+						</tbody>
+					</table>
+				</div>`;
+		}
+
+		// Documentos de la métrica elegida, bajo las tarjetas. Cada fila abre su documento.
+		html_actividad_detalle() {
+			const datos = this.actividad.actividad;
+			const sel = this.seleccion_actividad();
+			const t = datos.tarjetas[sel.i];
+			const def = this.metricas_actividad().find((d) => d.clave === sel.clave);
+			const m = t.metricas[sel.clave];
+			const grupo = this.grupo_actividad(m, sel.sub);
+			const nombres = new Set(grupo.nombres);
+			const filas = (datos.filas[def.filas] || []).filter((x) => nombres.has(x.name));
+			const corte = crm_tableros.cortar_lista(filas, { limite: crm_tableros.FILAS_ACTIVIDAD, holgura: 0, ampliada: !!sel.ampliada });
+			const hoy = frappe.datetime.get_today();
+			const doc = (x) =>
+				`<a class="crm-doc crm-doc-op" target="_blank" rel="noopener" href="/app/${frappe.router.slug(def.doctype)}/${encodeURIComponent(x.name)}">${this.e(x.name)}</a>`;
+			const texto = (v) => (v ? `<span class="crm-act-texto">${this.e(v)}</span>` : `<span class="crm-sub">—</span>`);
+			const si_no = (v) => (v ? this.e(v) : `<span class="crm-sub">—</span>`);
+			const col = (titulo, celda, clase = "") => ({ titulo, celda, clase });
+			const columnas = {
+				visitas: [
+					col(__("Tipo"), (x) => si_no(x.tipo || __("Showroom"))),
+					col(__("Origen / empresa"), (x) => si_no(x.empresa || x.origen)),
+					col(__("Comentario"), (x) => texto(x.comentario)),
+					col(__("¿Pidió cotización?"), (x) => si_no(x.pidio_cotizacion)),
+					col(__("¿Compró?"), (x) => si_no(x.cliente_compro)),
+				],
+				prospecciones: [
+					col(__("Empresa"), (x) => si_no(x.empresa)),
+					col(__("Objetivo"), (x) => si_no(x.objetivo)),
+					col(__("Resultado"), (x) => si_no(x.resultado)),
+					col(__("Seguimiento"), (x) =>
+						x.seguimiento
+							? `<span class="${x.seguimiento < hoy ? "crm-act-vencido" : ""}">${this.e(this.fecha(x.seguimiento))}${
+									x.seguimiento < hoy ? " · " + __("ya pasó") : ""
+							  }</span>`
+							: `<span class="crm-sub">—</span>`
+					, "crm-nowrap"),
+					col(__("Próximos pasos"), (x) => texto(x.proximos_pasos)),
+				],
+				test_drives: [
+					col(__("Cliente"), (x) => si_no(x.cliente)),
+					col(__("Estado"), (x) => si_no(x.estado)),
+					col(__("Cotización"), (x) =>
+						x.cotizacion
+							? `<a class="crm-doc crm-doc-qt" target="_blank" rel="noopener" href="/app/quotation/${encodeURIComponent(x.cotizacion)}">${this.e(x.cotizacion)}</a>`
+							: `<span class="crm-sub">—</span>`
+					),
+				],
+				leads: [
+					col(__("Nombre"), (x) => si_no(x.nombre)),
+					col(__("Empresa"), (x) => si_no(x.empresa)),
+					col(__("Estado"), (x) => si_no(x.estado)),
+					col(__("Origen"), (x) => si_no(x.origen)),
+				],
+				actividades: [
+					col(__("Oportunidad"), (x) =>
+						x.oportunidad
+							? `<a class="crm-doc crm-doc-op" target="_blank" rel="noopener" href="/app/opportunity/${encodeURIComponent(x.oportunidad)}">${this.e(
+									x.oportunidad
+							  )}</a>${x.cliente ? `<span class="crm-doc-nota">${this.e(x.cliente)}</span>` : ""}`
+							: `<span class="crm-sub">—</span>`
+					),
+					col(__("Tipo"), (x) => si_no(x.tipo)),
+					col(__("Comentario"), (x) => texto(x.comentario)),
+					col(__("Próximo contacto"), (x) => (x.proximo_contacto ? this.e(this.fecha(x.proximo_contacto)) : `<span class="crm-sub">—</span>`), "crm-nowrap"),
+				],
+			}[sel.clave];
+			const todas = [col(__("Documento"), doc), col(__("Fecha"), (x) => this.e(this.fecha(x.fecha)), "crm-nowrap")]
+				.concat(t.es_tienda ? [col(__("Asesor"), (x) => this.e(x.asesor))] : [])
+				.concat(columnas);
+			const filtro = sel.sub ? this.texto_subgrupo_actividad(m, sel.sub) : "";
+			const titulo = __("{0} de {1}", [def.titulo, t.es_tienda ? __("toda la tienda") : t.nombre]);
+			const resumen = crm_tableros.plural(filas.length, def.unidad[0], def.unidad[1]) + " · " + this.mes_en_texto();
+			const nota_td =
+				sel.clave === "test_drives" && !sel.sub ? " · " + __("sin cancelados ni denegados (búscalos por su estado en la tarjeta)") : "";
+			return `
+				<div class="crm-docs crm-act-detalle">
+					<div class="crm-docs-cab">
+						<div>
+							<h3>${this.e(titulo)}</h3>
+							<p>${this.e(resumen + nota_td)}</p>
+						</div>
+						<div class="crm-act-botones">
+							${
+								filtro
+									? `<span class="crm-tag crm-tag-gris crm-tag-sm">${this.e(__("Filtro: {0}", [filtro]))}</span>
+										<button type="button" class="crm-boton-texto" data-accion="act-detalle" data-ref="${sel.i}:${sel.clave}">${__("Quitar filtro")}</button>`
+									: ""
+							}
+							<button type="button" class="crm-boton-texto" data-accion="act-erp">${__("Ver lista completa")}</button>
+						</div>
+					</div>
+					${
+						filas.length
+							? `<div class="crm-scroll crm-mt-8">
+								<table class="crm-tabla crm-tabla-docs">
+									<caption class="crm-sr">${this.e(titulo)}</caption>
+									<thead><tr>${todas.map((c) => `<th class="${c.clase}">${this.e(c.titulo)}</th>`).join("")}</tr></thead>
+									<tbody>${corte.visibles.map((x) => `<tr>${todas.map((c) => `<td class="${c.clase}">${c.celda(x)}</td>`).join("")}</tr>`).join("")}</tbody>
+								</table>
+							</div>
+							${
+								corte.cortable
+									? `<button type="button" class="crm-columna-mas crm-mt-8" data-accion="act-ver-mas" aria-expanded="${!!sel.ampliada}">
+										<span>${this.e(sel.ampliada ? __("Ver menos") : __("Ver {0} más", [corte.ocultas.length]))}<span class="crm-sr"> · ${this.e(titulo)}</span></span>
+									</button>`
+									: ""
+							}`
+							: `<p class="crm-sub crm-mt-8">${this.e(__("Sin registros este mes."))}</p>`
+					}
+				</div>`;
+		}
+
+		elegir_actividad(ref, bajar) {
+			const [i, clave, ...sub] = ref.split(":");
+			this.estado.act = { i: Number(i), clave, sub: sub.join(":") };
+			this.pintar_actividad();
+			if (bajar) {
+				const $d = this.$body.find(".crm-act-detalle");
+				if ($d.length) $d[0].scrollIntoView({ behavior: "smooth", block: "start" });
+			}
+		}
+
 		// Registros que forman un número de las vistas del mes (para abrir la lista de ERPNext).
 		nombres_de_vistas(clave) {
 			if (clave.startsWith("hist:")) {
@@ -1022,6 +1301,21 @@ crm_tableros.VistasDelMes = (Base) =>
 					"cerrar-docs": () => {
 						this.estado.det = null;
 						this.pintar_consolidado();
+					},
+					"act-detalle": () => this.elegir_actividad($t.attr("data-ref"), $t.attr("data-bajar")),
+					"act-ver-mas": () => {
+						const sel = this.seleccion_actividad();
+						sel.ampliada = !sel.ampliada;
+						this.pintar_actividad();
+						const $d = this.$body.find(".crm-act-detalle");
+						if (sel.ampliada) $d.find(".crm-columna-mas")[0]?.focus({ preventScroll: true });
+						else if ($d.length) $d[0].scrollIntoView({ behavior: "smooth", block: "start" });
+					},
+					"act-erp": () => {
+						const sel = this.seleccion_actividad();
+						const m = this.actividad.actividad.tarjetas[sel.i].metricas[sel.clave];
+						const def = this.metricas_actividad().find((d) => d.clave === sel.clave);
+						crm_tableros.abrir_lista(def.doctype, this.grupo_actividad(m, sel.sub).nombres);
 					},
 			};
 			if (acciones[nombre]) acciones[nombre]();

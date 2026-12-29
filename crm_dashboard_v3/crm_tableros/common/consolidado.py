@@ -79,7 +79,7 @@ def _poner_meta(tarjeta: dict, modelos: list, meta: dict[str, float], ctx) -> No
 		m = sum(meta.values()) if modelo == TOTAL else meta.get(modelo, 0)
 		col["meta"] = m
 		col["porcentaje"] = round(col["facturado"] / m * 100) if m else 0
-		col["estado"] = ritmo(col["facturado"], m, ctx.fraccion_del_mes)
+		col["estado"] = ritmo(col["facturado"], m, ctx.fraccion_del_mes, ctx.dias_transcurridos)
 	tarjeta["estado"] = tarjeta["columnas"][TOTAL]["estado"]
 
 
@@ -236,7 +236,7 @@ def _tarjeta(nombre, empleado, datos: list[dict], modelos, meses, ctx, detalle: 
 			"facturado": f,
 			"porcentaje": round(f / m * 100) if m else 0,
 			# Al filtrar «Solo Proyectos» o «Solo Retail», la etiqueta usa el avance de esa meta.
-			"estado": ritmo(f, m, ctx.fraccion_del_mes),
+			"estado": ritmo(f, m, ctx.fraccion_del_mes, ctx.dias_transcurridos),
 			"facturas": sorted({x.name for x in facturas}),
 			# Facturas marcadas «No suma a la meta» o de otra tienda: se comisionan, no cuentan para el avance.
 			"otras": {"monto": _suma(otras), "nombres": sorted({x.name for x in otras})},

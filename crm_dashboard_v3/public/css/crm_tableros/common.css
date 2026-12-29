@@ -564,6 +564,7 @@
 .crm-kpi-ritmo-verde { --crm-kpi-color: var(--crm-ganada); }
 .crm-kpi-ritmo-amarillo { --crm-kpi-color: var(--crm-ambar-2); }
 .crm-kpi-ritmo-rojo { --crm-kpi-color: var(--crm-rojo); }
+.crm-kpi-ritmo-gris { --crm-kpi-color: var(--crm-muted-2); }
 /* · Mi día: la cabecera de cada grupo con el fondo suave de su tono (el de su pastilla). */
 .crm-grupo[class*="crm-grupo-"] > .crm-grupo-cab { padding: 6px var(--crm-esp-2); border-radius: var(--crm-radio-md); }
 .crm-grupo-rojo > .crm-grupo-cab { background: var(--crm-rojo-suave); }
@@ -1019,3 +1020,24 @@ button.crm-kpi-valor:hover,
 .crm-pu-orange { background: var(--crm-ambar-bg); border-color: var(--crm-ambar-bg); }
 .crm-pu-orange strong { color: var(--crm-ambar-tx); }
 .crm-pu-blue strong { color: var(--crm-retail-tx); }
+
+/* · Actividad: la tarjeta elegida muestra sus documentos debajo. */
+.crm-act-card { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.crm-act-card:hover { border-color: var(--crm-acento); }
+.crm-kpis > .crm-card.crm-act-sel { border-color: var(--crm-acento); box-shadow: inset 4px 0 0 var(--crm-kpi-color, transparent), 0 0 0 2px var(--crm-acento); }
+.crm-act-titulo { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.crm-act-sel .crm-act-titulo { color: var(--crm-acento-osc); font-weight: 700; }
+.crm-act-card [aria-pressed="true"].crm-boton-texto { background: var(--crm-acento-chip); border-radius: 4px; text-decoration: none; padding: 0 4px; }
+.crm-act-celda-sel { outline: 2px solid var(--crm-acento); outline-offset: 2px; border-radius: 4px; }
+.crm-act-detalle { border-color: var(--crm-acento); }
+.crm-act-botones { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crm-act-texto { display: block; max-width: 420px; white-space: normal; color: var(--crm-texto-2); }
+.crm-act-vencido { color: var(--crm-rojo-tx); font-weight: 600; }
+/* · Actividad: cada tarjeta con su color fijo (franja y barra), como los indicadores del
+     embudo. El ritmo contra la meta lo dice su pastilla (verde / amarillo / rojo con texto). */
+.crm-act-visitas { --crm-kpi-color: #7c3aed; }
+.crm-act-prospecciones { --crm-kpi-color: #2563eb; }
+.crm-act-test_drives { --crm-kpi-color: #059669; }
+.crm-act-leads { --crm-kpi-color: #d97706; }
+.crm-act-actividades { --crm-kpi-color: #0891b2; }
+.crm-act-card .crm-barra-avance { background: var(--crm-kpi-color); }

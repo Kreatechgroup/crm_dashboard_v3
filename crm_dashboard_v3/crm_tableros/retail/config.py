@@ -158,4 +158,11 @@ TABLERO = ConfigTablero(
 	titulo_asesor="Mi día · {0}",
 	titulo_jefe_asesor="Día de {0}",
 	titulo_tienda="{0} · toda la tienda",
+	# Pestaña «Actividad»: metas mensuales de la Tabla de metas, como en CRM Proyectos.
+	metas_actividad=(
+		("visitas", "Visit Log"),
+		("test_drives", "Test Drive"),
+		("leads", "Lead"),
+		("actividades", "Opportunity Activity"),
+	),
 )
